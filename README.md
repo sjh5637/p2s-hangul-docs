@@ -8,7 +8,7 @@
 ## 새 컴퓨터에서 시작
 
 ```powershell
-git clone https://github.com/<계정>/p2s-hangul-docs.git "업무용 한글 문서작업"
+git clone https://github.com/sjh5637/p2s-hangul-docs.git "업무용 한글 문서작업"
 cd "업무용 한글 문서작업"
 pwsh -NoProfile -File setup.ps1
 ```
