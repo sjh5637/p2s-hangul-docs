@@ -1,0 +1,6 @@
+# 업무용 한글 문서작업 — Windows 전용(한글 COM). setup.ps1 이 .venv 에 설치한다.
+lxml>=5.0        # HWPX XML
+pymupdf>=1.24    # PDF 렌더링·검사
+pillow>=10.0     # 그림 부품·사진 자르기
+pywin32>=306     # 한글 COM
+pyhwpx>=0.35     # 한글 COM 보안 승인 모듈 DLL(작업 중에만 등록)

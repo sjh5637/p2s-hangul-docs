@@ -1,0 +1,20 @@
+# 사용자 문서(개인정보) — 저장소에 넣지 않는다. 폴더는 setup.ps1 이 만든다.
+/원본/
+/결과/
+/참고/
+
+# 이 컴퓨터의 작업 상태·작업 폴더
+/HANDOFF.md
+/.runtime/
+/.venv/
+__pycache__/
+*.pyc
+
+# 외부 스킬: setup.ps1 이 원래 저장소의 고정 커밋에서 받아 온다
+/.claude/skills/hwpx/
+
+# Codex 연결: setup.ps1 이 .claude/skills 를 가리키는 정션으로 만든다
+/.agents/
+
+# 개인 설정
+/.claude/settings.local.json

@@ -1,0 +1,4 @@
+interface:
+  display_name: "한글 문서 협업 가이드"
+  short_description: "HWPX 표·그림·셀의 이름과 위치를 함께 정하고 협업 가이드 작성"
+  default_prompt: "$p2s-hwpx-collaboration-map을 사용해 이 HWPX를 확인하고, 나와 위치를 부르는 방법을 정한 뒤 협업 가이드를 만들어줘."
