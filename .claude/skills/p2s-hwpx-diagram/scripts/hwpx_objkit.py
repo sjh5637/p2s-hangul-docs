@@ -10,6 +10,9 @@ v115 이야기 길 지면에서 한글 열기·PDF·다시 열기·사용자 편
     p = kit.anchor_paragraph(grp, para_pr=60, char_pr=102)
     ...root.insert(pos, p)...
     kit.save(base_hwpx, out_hwpx, {'Contents/section5.xml': xml_bytes}, header=hdr_root)
+
+    tbl = kit.make_table(문서의_틀_표, [8000, 20000], [['구분', '내용'], ['1', '글']])   # 틀 표 칸 모양 복제
+    root.insert(pos, kit.anchor_paragraph(tbl, para_pr=틀_표_문단의_paraPrIDRef))
 """
 import io, re, copy, zipfile, sys
 from lxml import etree as E
@@ -147,6 +150,101 @@ class ObjKit:
         p = copy.deepcopy(next(c for c in pps if c.get('id') == str(src_id))); p.set('id', new_id)
         if align: p.find(HH + 'align').set('horizontal', align)
         pps.append(p); pps.set('itemCnt', str(len(pps))); return new_id
+
+    # ------------------------------------------------------------ 표(문서에 있는 표의 칸 모양을 복제해 새 표)
+    @staticmethod
+    def cell(tbl, r, c):
+        """표에서 (줄, 열) 칸(hp:tc). 0부터 센다."""
+        for tc in tbl.findall(HP + 'tr/' + HP + 'tc'):
+            a = tc.find(HP + 'cellAddr')
+            if a.get('rowAddr') == str(r) and a.get('colAddr') == str(c):
+                return tc
+        raise KeyError((r, c))
+
+    def make_table(self, tmpl_tbl, widths, rows, spans=None, head_rows=1, left_cols=(),
+                   head_cell=(0, 0), body_cell=(1, 1), head_char=None, body_char=None,
+                   center_para=None, left_para=None, row_h=1500, split=False):
+        """문서에 있는 표(tmpl_tbl)의 머리 칸·본문 칸을 복제해 새 표(hp:tbl)를 만든다.
+        테두리·채움·칸 여백·글자 모양·문단 모양이 틀 칸과 같아져 문서 안 다른 표와 어울린다.
+        2027 계획서에서 새 표 6개(실적·자원·차시·학년별 교육과정·윤리 등)를 만들고 한글 열기·사용자 편집까지 통과한 방식.
+
+        widths  열 너비(HWPUNIT) 목록. 합이 표 너비가 된다(본문 폭을 넘지 않게).
+        rows    줄마다 칸 글 목록. None 은 병합으로 가려진 자리. 글 안의 '\\n' 은 문단 나눔.
+        spans   {(줄, 열): (rowSpan, colSpan)}
+        head_rows  위에서 몇 줄을 머리줄로 할지(머리 칸 모양 + header 표시)
+        left_cols  본문에서 왼쪽 맞춤할 열 번호(나머지는 가운데)
+        head_char/body_char/center_para/left_para  글자·문단 모양 번호. 비우면 틀 칸 첫 문단에 실제로 쓰인 번호.
+            한글이 저장할 때 모양 번호를 다시 매기므로 번호를 코드에 박지 말고, 크기·색을 바꿀 때는
+            clone_char(header, 그 칸의 번호, height=…) 로 복제해 넘긴다.
+            left_cols 를 쓰려면 clone_para(header, 가운데 맞춤 번호, align='LEFT') 로 만든 번호를 left_para 로 넘긴다(비우면 가운데 그대로).
+        row_h   줄 높이(최솟값). 글이 길면 한글이 늘린다.
+        split   False: 글자처럼 취급 + 나누지 않음(쪽 안에 들어가는 표).
+                True:  쪽 경계에서 줄 단위로 나눔 + 머리줄 반복(쪽을 넘는 큰 표). 글자처럼 취급하면 나뉘지 않으므로 끈다.
+        돌려준 표는 anchor_paragraph(표, para_pr=…) 로 문단에 담아 넣는다. 바뀐 문단의 linesegarray 는 넣지 않는다."""
+        spans = spans or {}
+        try:
+            th = self.cell(tmpl_tbl, *head_cell)
+            tb = self.cell(tmpl_tbl, *body_cell)
+        except KeyError:
+            th = self.cell(tmpl_tbl, *head_cell)
+            tb = self.cell(tmpl_tbl, body_cell[0], 0)
+        first_run = lambda tc: tc.find('.//' + HP + 'run')
+        head_char = str(head_char or first_run(th).get('charPrIDRef'))
+        body_char = str(body_char or first_run(tb).get('charPrIDRef'))
+        center_para = str(center_para or th.find('.//' + HP + 'p').get('paraPrIDRef'))
+        left_para = str(left_para or center_para)
+
+        t = copy.deepcopy(tmpl_tbl)
+        t.set('id', self.nid())
+        for tr in t.findall(HP + 'tr'):
+            t.remove(tr)
+        for ri, row in enumerate(rows):
+            if len(row) != len(widths):
+                raise ValueError(f'{ri}번 줄 칸 수 {len(row)} ≠ 열 수 {len(widths)}')
+            tr = E.SubElement(t, HP + 'tr')
+            for ci, val in enumerate(row):
+                if val is None:
+                    continue
+                is_head = ri < head_rows
+                tc = copy.deepcopy(th if is_head else tb)
+                rs, cs = spans.get((ri, ci), (1, 1))
+                tc.find(HP + 'cellAddr').set('rowAddr', str(ri))
+                tc.find(HP + 'cellAddr').set('colAddr', str(ci))
+                tc.find(HP + 'cellSpan').set('rowSpan', str(rs))
+                tc.find(HP + 'cellSpan').set('colSpan', str(cs))
+                tc.find(HP + 'cellSz').set('width', str(sum(widths[ci:ci + cs])))
+                tc.find(HP + 'cellSz').set('height', str(row_h * rs))
+                tc.set('header', '1' if is_head else '0')
+                sl = tc.find(HP + 'subList')
+                sl.set('vertAlign', 'CENTER')
+                tmpl_p = sl.findall(HP + 'p')[0]
+                for q in sl.findall(HP + 'p'):
+                    sl.remove(q)
+                for line in str(val).split('\n'):
+                    q = copy.deepcopy(tmpl_p)
+                    for r in q.findall(HP + 'run')[1:]:
+                        q.remove(r)
+                    for l in q.findall(HP + 'linesegarray'):
+                        q.remove(l)
+                    r = q.find(HP + 'run')
+                    for c in list(r):
+                        r.remove(c)
+                    E.SubElement(r, HP + 't').text = line
+                    r.set('charPrIDRef', head_char if is_head else body_char)
+                    q.set('paraPrIDRef', left_para if (ci in left_cols and not is_head) else center_para)
+                    sl.append(q)
+                tr.append(tc)
+        t.set('rowCnt', str(len(rows)))
+        t.set('colCnt', str(len(widths)))
+        t.find(HP + 'sz').set('width', str(sum(widths)))
+        t.find(HP + 'sz').set('height', str(row_h * len(rows)))
+        if split:
+            t.set('pageBreak', 'TABLE'); t.set('repeatHeader', '1')
+            t.find(HP + 'pos').set('treatAsChar', '0')
+        else:
+            t.set('pageBreak', 'NONE')
+            t.find(HP + 'pos').set('treatAsChar', '1')
+        return t
 
     # ------------------------------------------------------------ 저장
     def save(self, base, out, replace, header=None, content_hpf_fix=True, write_raw=None):
