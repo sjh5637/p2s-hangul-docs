@@ -5,7 +5,7 @@
   pwsh -NoProfile -File setup.ps1 -SkipVenv  # 파이썬 환경은 건너뛰기
 
 하는 일
-  1. 원본/ 결과/ 참고/ .runtime/ 폴더 만들기
+  1. 작업/ .runtime/ 폴더 만들기(작업별 폴더는 시작.cmd 메뉴나 tools/new-job.ps1 로 만든다)
   2. .venv 만들고 requirements.txt 설치(lxml, pymupdf, pillow, pywin32, pyhwpx)
   3. 외부 hwpx 스킬(Canine89/hwpxskill, 고정 커밋)을 .claude/skills/hwpx 로 받기
   4. Codex 가 같은 스킬을 읽도록 .agents/skills/<이름> 정션 만들기(복사본 없음)
@@ -25,10 +25,15 @@ function Ok($msg) { Write-Host "  OK  $msg" -ForegroundColor Green }
 function Warn($msg) { Write-Host "  !!  $msg" -ForegroundColor Yellow }
 
 Step '폴더'
-foreach ($d in '원본', '결과', '참고', '.runtime') {
+foreach ($d in '작업', '.runtime') {
     New-Item -ItemType Directory -Force -Path (Join-Path $Root $d) | Out-Null
 }
-Ok '원본/ 결과/ 참고/ .runtime/'
+Ok '작업/ .runtime/'
+foreach ($d in '원본', '결과', '참고') {
+    if (Test-Path -LiteralPath (Join-Path $Root $d)) {
+        Warn "예전 구조의 $d/ 가 맨 위에 남아 있음. 작업/NN_이름/ 안으로 옮긴다(README '쓰는 법')."
+    }
+}
 
 if (-not $SkipVenv) {
     Step '파이썬 환경(.venv)'
@@ -98,4 +103,4 @@ if ($mod) {
 }
 
 Step '끝'
-Write-Host '  이 폴더에서 Claude Code 를 열려면 시작.cmd 를 더블클릭한다.'
+Write-Host '  시작.cmd 를 더블클릭하면 작업 목록이 나온다. 새 작업은 N.'
