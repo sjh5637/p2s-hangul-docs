@@ -7,6 +7,9 @@ usage: python check_pdf.py <result.pdf> [--words 작년학교명,확인 필요] 
 - words: words that must not remain (last year's school, [확인 필요], ...)
 - src: the .hwpx the PDF came from. A line end is a "word split" when the source has no
   space there (e.g. '맞|춘'). Hangul wraps by character unless the paragraph uses 어절 wrapping.
+  Splits in short paragraphs (bullet items, table cells) are counted as problems. Splits in long
+  paragraphs (more than LONG letters) are only summed up: long body text in a form that wraps by
+  character has them everywhere. -v lists them too.
 -v prints every line with its position.
 """
 import re
@@ -36,16 +39,21 @@ def hwpx_chars(path):
                     for c in t:
                         out.append("\n" if c.tag.endswith("lineBreak") else " ")
                         out.append(c.tail or "")
-            out.append("\n")
-    chars, space_before, gap = [], [], True
+            out.append("\x00")  # paragraph end
+    chars, space_before, para_of, sizes, gap = [], [], [], [0], True
     for ch in "".join(out):
-        if ch.isspace():
+        if ch == "\x00":
+            gap = True
+            sizes.append(0)
+        elif ch.isspace():
             gap = True
         else:
             chars.append(ch)
             space_before.append(gap)
+            para_of.append(len(sizes) - 1)
+            sizes[-1] += 1
             gap = False
-    return "".join(chars), space_before
+    return "".join(chars), space_before, [sizes[p] for p in para_of]
 
 
 def joinable(ch):
@@ -53,27 +61,31 @@ def joinable(ch):
 
 
 SRC = hwpx_chars(src_path) if src_path else None
+LONG = 60  # letters (no spaces) in a paragraph; above this a split is "long paragraph" info only
 
 
 def word_split(l1, l2):
-    """True when the source text runs l1's end straight into l2's start without a space.
+    """Letter count of the source paragraph when the source runs l1's end straight into l2's start
+    without a space, else 0.
     Lines of 4 letters or less are skipped: narrow title cells of forms stack 1~4 letters per line on purpose.
     If the same letters also appear with a space or line break at that point, it is not counted."""
     if len(l1.replace(" ", "")) < 5:
-        return False
+        return 0
     a, b = l1.replace(" ", "")[-4:], l2.replace(" ", "")[:4]
     if not b or not (joinable(a[-1]) and joinable(b[0])):
-        return False
+        return 0
     if not ("가" <= a[-1] <= "힣" or "가" <= b[0] <= "힣"):
-        return False
-    text, space_before = SRC
+        return 0
+    text, space_before, para_size = SRC
     hits = [m.start() for m in re.finditer(re.escape(a + b), text)]
-    return bool(hits) and all(not space_before[h + len(a)] for h in hits)
+    if hits and all(not space_before[h + len(a)] for h in hits):
+        return para_size[hits[0] + len(a)]
+    return 0
 SKIP = set("주요활동∧∨세부내용약") | {"○ 본문", "○ 표지"}
 MARKS = ("-", "·", "○", "□", "❶", "❷", "❸", "❹", "❺", "❻", "❼", "❽", "❾", "①", "②", "③", "④", "⑤", "⑥")
 
 doc = pymupdf.open(pdf)
-all_text, colors, problems = "", {}, 0
+all_text, colors, problems, long_splits = "", {}, 0, []
 for pno, page in enumerate(doc, 1):
     rows = []
     for b in page.get_text("dict")["blocks"]:
@@ -91,9 +103,18 @@ for pno, page in enumerate(doc, 1):
         for y, x, t, bb in rows:
             h = bb[3] - bb[1]
             for y2, x2, t2, bb2 in rows:
-                if 0 < bb2[1] - bb[1] <= 2.2 * h and bb[0] - 40 <= bb2[0] <= bb[0] + 60 and word_split(t, t2):
-                    problems += 1
-                    print("   p%d y=%5.1f word split: ...%s|%s...   <-- 낱말 중간 줄바꿈" % (pno, y, t[-8:], t2[:8]))
+                if 0 < bb2[1] - bb[1] <= 2.2 * h and bb[0] - 40 <= bb2[0] <= bb[0] + 60:
+                    size = word_split(t, t2)
+                    if not size:
+                        continue
+                    where = "p%d y=%5.1f ...%s|%s..." % (pno, y, t[-8:], t2[:8])
+                    if size <= LONG:
+                        problems += 1
+                        print("   %s   <-- word split (낱말 중간 줄바꿈, 짧은 항목)" % where)
+                    else:
+                        long_splits.append(where)
+                        if verbose:
+                            print("   %s   (word split in long paragraph)" % where)
                     break
     all_text += page.get_text()
     last = max((r[0] for r in rows), default=0) / page.rect.height
@@ -104,6 +125,9 @@ for pno, page in enumerate(doc, 1):
         if short or verbose:
             print("   y=%5.1f x=%3d %s%s" % (y, x, t, "   <-- short line" if short else ""))
 print("pages:", len(doc))
+if long_splits:
+    print("word split in long paragraphs (not counted; usual when body text wraps by character): %d, e.g. %s"
+          % (len(long_splits), long_splits[:2]))
 for c, spans in colors.items():
     problems += 1
     print("color %s: %d spans, e.g. %s" % (c, len(spans), spans[:3]))
