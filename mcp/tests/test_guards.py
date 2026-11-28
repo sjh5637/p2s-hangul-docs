@@ -1,0 +1,151 @@
+import os
+
+import pytest
+
+from p2s_mcp import paths
+from p2s_mcp.guards import GuardError, Snapshot, check_output, is_in_original, original_dirs
+
+
+def test_refuse_original(kit_tmp):
+    with pytest.raises(GuardError, match="원본"):
+        check_output(kit_tmp.job / "원본" / "새.hwpx")
+
+
+def test_refuse_original_case_and_dots(kit_tmp):
+    p = str(kit_tmp.job / "결과" / ".." / "원본" / "x.hwpx").upper()
+    with pytest.raises(GuardError):
+        check_output(p)
+
+
+def test_refuse_original_forward_slashes_and_missing_subfolder(kit_tmp):
+    p = str(kit_tmp.job / "원본" / "새 폴더" / "깊은·곳" / "x.hwpx").replace("\\", "/")
+    with pytest.raises(GuardError, match="원본"):
+        check_output(p)
+
+
+def test_refuse_original_trailing_dot(kit_tmp):
+    with pytest.raises(GuardError, match="원본"):
+        check_output(str(kit_tmp.job) + "/원본./x.hwpx")
+
+
+def test_refuse_original_when_folder_missing(kit_tmp):
+    other = kit_tmp.jobs / "02_다른 작업"  # 원본 폴더가 아직 없는 작업
+    assert is_in_original(other / "원본" / "x.hwpx")
+    assert not is_in_original(other / "결과" / "x.hwpx")
+
+
+def test_refuse_existing(kit_tmp):
+    f = kit_tmp.job / "결과" / "a.hwpx"
+    f.write_bytes(b"x")
+    with pytest.raises(GuardError, match="덮어쓰지") as e:
+        check_output(f)
+    assert "next_version_path" in str(e.value)
+
+
+def test_allow_new_in_result(kit_tmp):
+    out = kit_tmp.job / "결과" / "새 폴더" / "b.hwpx"
+    assert check_output(out).name == "b.hwpx"
+
+
+def test_allow_new_outside_jobs(tmp_path):
+    assert check_output(tmp_path / "제출 폴더" / "새·파일.hwpx").name == "새·파일.hwpx"
+
+
+def test_check_output_returns_absolute(kit_tmp):
+    assert check_output(kit_tmp.job / "결과" / "c.hwpx").is_absolute()
+
+
+def test_is_in_original_not_confused_by_prefix(kit_tmp):
+    assert not is_in_original(kit_tmp.job / "원본2" / "x.hwpx")
+    assert not is_in_original(kit_tmp.job / "결과" / "원본" / "x.hwpx")
+    assert is_in_original(kit_tmp.job / "원본")
+
+
+def test_original_dirs(kit_tmp):
+    assert [p.name for p in original_dirs()] == ["원본"]
+    assert original_dirs()[0].parent == kit_tmp.job
+
+
+def test_original_dirs_without_jobs_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("P2S_JOBS_DIR", str(tmp_path / "없음"))
+    assert original_dirs() == []
+
+
+def test_job_of_differently_cased_path(kit_tmp):
+    f = str(kit_tmp.job / "결과" / "A.hwpx").upper()
+    assert paths.job_of(f) == "01_시험 작업·가"
+
+
+def test_snapshot_detects_original_change(kit_tmp):
+    f = kit_tmp.job / "원본" / "양식.hwpx"
+    f.write_bytes(b"a")
+    before = Snapshot.take()
+    f.write_bytes(b"b")
+    [c] = before.diff(Snapshot.take())
+    assert c.kind == "changed" and c.in_original
+
+
+def test_snapshot_ignores_touch_without_content_change(kit_tmp):
+    f = kit_tmp.job / "결과" / "a.txt"
+    f.write_bytes(b"a")
+    before = Snapshot.take()
+    os.utime(f, None)
+    assert before.diff(Snapshot.take()) == []
+
+
+def test_snapshot_same_size_content_change(kit_tmp):
+    f = kit_tmp.job / "결과" / "a.txt"
+    f.write_bytes(b"a")
+    st = f.stat()
+    before = Snapshot.take()
+    f.write_bytes(b"b")
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    [c] = before.diff(Snapshot.take())
+    assert c.kind == "changed" and not c.in_original
+
+
+def test_snapshot_removed_and_new_files(kit_tmp):
+    f = kit_tmp.job / "원본" / "양식.hwpx"
+    f.write_bytes(b"a")
+    before = Snapshot.take()
+    f.unlink()
+    (kit_tmp.job / "결과" / "새.txt").write_bytes(b"n")
+    [c] = before.diff(Snapshot.take())
+    assert c.kind == "removed" and c.in_original and c.path.name == "양식.hwpx"
+
+
+def test_snapshot_without_jobs_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("P2S_JOBS_DIR", str(tmp_path / "없음"))
+    snap = Snapshot.take()
+    assert snap.diff(Snapshot.take()) == []
+
+
+def test_snapshot_extra_outside_jobs_and_missing(kit_tmp, tmp_path):
+    outside = tmp_path / "드라이브 밖" / "제출.hwpx"
+    outside.parent.mkdir()
+    outside.write_bytes(b"a")
+    missing = tmp_path / "없는 파일.hwpx"
+    before = Snapshot.take([outside, missing])
+    outside.write_bytes(b"bb")
+    missing.write_bytes(b"new")  # 새로 생긴 파일은 보고하지 않는다
+    [c] = before.diff(Snapshot.take([outside, missing]))
+    assert c.path.name == "제출.hwpx" and c.kind == "changed" and not c.in_original
+
+
+def test_snapshot_records_unreadable(kit_tmp, monkeypatch):
+    f = kit_tmp.job / "결과" / "잠김.bin"
+    f.write_bytes(b"a")
+    real_open = open
+
+    def fake_open(file, *a, **k):
+        if str(file).endswith("잠김.bin"):
+            raise PermissionError("locked")
+        return real_open(file, *a, **k)
+
+    with monkeypatch.context() as m:
+        m.setattr("p2s_mcp.guards.open", fake_open, raising=False)
+        snap = Snapshot.take()
+    assert [p.name for p in snap.unreadable] == ["잠김.bin"]
+    f.write_bytes(b"bbb")
+    [c] = snap.diff(Snapshot.take())  # 해시를 못 구했으면 크기·시각 차이만으로 바뀐 것으로 본다
+    assert c.kind == "changed"

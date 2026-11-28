@@ -1,6 +1,7 @@
 """키트 경로 도우미. 환경 변수는 부를 때마다 읽는다(캐시하지 않는다)."""
 
 import os
+import unicodedata
 from pathlib import Path
 
 
@@ -43,10 +44,30 @@ def script(rel: str) -> Path:
     return p
 
 
+def norm_parts(path) -> tuple[str, ...]:
+    """비교용 경로 조각. resolve(없는 폴더도 됨) + 대소문자·유니코드 정규화 + 끝의 점·공백 제거.
+    `..`, 슬래시 방향, 대소문자가 달라도 같은 곳이면 같은 값이 나온다."""
+    resolved = Path(path).resolve(strict=False)
+    parts = []
+    for part in resolved.parts:
+        part = unicodedata.normalize("NFC", os.path.normcase(part))
+        stripped = part.rstrip(". ")  # 윈도우는 "원본."·"원본 "을 "원본"으로 본다
+        parts.append(stripped or part)
+    return tuple(parts)
+
+
+def relative_parts(path, base) -> tuple[str, ...] | None:
+    """path가 base 안(또는 base 자신)이면 base 이후 조각(비교용 정규화본), 아니면 None."""
+    p, b = norm_parts(path), norm_parts(base)
+    if p[: len(b)] != b:
+        return None
+    return p[len(b):]
+
+
 def job_of(path: Path) -> str | None:
     """경로가 jobs_dir()/<작업>/… 안이면 <작업> 폴더 이름, 아니면 None."""
-    try:
-        rel = Path(os.path.abspath(path)).relative_to(os.path.abspath(jobs_dir()))
-    except ValueError:
+    rel = relative_parts(path, jobs_dir())
+    if rel is None or len(rel) < 2:
         return None
-    return rel.parts[0] if len(rel.parts) >= 2 else None
+    resolved = Path(path).resolve(strict=False)
+    return resolved.parts[len(Path(jobs_dir()).resolve(strict=False).parts)]
