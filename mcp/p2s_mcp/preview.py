@@ -86,6 +86,17 @@ def set_status(job: str, status: str, note: str | None = None, timer: bool = Fal
     _write_state(out, st)
 
 
+def reset_stale_timer(job: str, status: str, max_age: float) -> bool:
+    """흐른 시간을 재는 상태가 max_age초보다 오래됐으면 status로 바꾸고 시계를 끈다(둘째 줄 note는 그대로).
+    확인 중에 세션이 끊겨 끝 훅이 돌지 못했을 때 "확인 중 (N분째)"가 끝없이 이어지지 않게 한다. 바꿨으면 True."""
+    st = _read_state(preview_dir(job))
+    since = st.get("status_since") if isinstance(st, dict) else None
+    if not isinstance(since, (int, float)) or time.time() * 1000 - since <= max_age * 1000:
+        return False
+    set_status(job, status)
+    return True
+
+
 def _changed(prev_png: Path, new_png: Path) -> str:
     try:
         with Image.open(prev_png) as a0, Image.open(new_png) as b0:

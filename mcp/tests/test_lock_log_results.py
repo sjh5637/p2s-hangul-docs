@@ -213,6 +213,14 @@ def test_from_run_failure_and_warnings(tmp_path):
     assert r["outputs"] == []
 
 
+def test_from_run_notices_warn_but_keep_success():
+    notice = "실행하는 동안 바뀐 파일이 있어요. 직접 저장했을 수 있어요: a.hwpx"
+    r = from_run(_run(notices=[notice]), "끝났어요")
+    assert r["ok"] is True and r["warnings"] == [notice] and r["summary"] == "⚠ 끝났어요"
+    r = from_run(_run(ok=False, code=1, violations=["원본이 바뀌었어요"], notices=[notice]), "실패했어요")
+    assert r["warnings"] == ["원본이 바뀌었어요", notice]
+
+
 def test_logged_async_tool(kit_tmp):
     import asyncio
 

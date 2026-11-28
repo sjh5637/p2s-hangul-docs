@@ -3,6 +3,7 @@
 import ctypes
 import os
 import subprocess
+import threading
 import time
 from ctypes import wintypes
 from pathlib import Path
@@ -73,12 +74,14 @@ def test_rewrite_own_new_file_ok(kit_tmp, tmp_path):
 
 
 def test_child_process_change_caught_by_snapshot(kit_tmp, tmp_path):
+    """이번 실행에 넘긴 원본 파일을 손자 프로세스가 바꾸면(감시가 못 본다) 전후 대조가 실패로 잡는다."""
     f = kit_tmp.job / "원본" / "양식.txt"
     f.write_text("a")
     # 손자에게 넘기는 글도 r"…"로 써야 C:\Users 의 \U가 풀리지 않는다
     code = f"import subprocess,sys\nsubprocess.run([sys.executable,'-c',r\"open(r'{f}','w').write('b')\"])"
-    r = run_script(write_script(tmp_path, code))
+    r = run_script(write_script(tmp_path, code), [str(f)])
     assert not r.ok and any("원본 파일이 바뀌었어요" in v for v in r.violations)
+    assert r.notices == []
 
 
 def test_timeout(tmp_path):
@@ -283,19 +286,61 @@ def test_owned_dir_does_not_open_original(kit_tmp, tmp_path):
     assert not r.ok and not target.exists()
 
 
-def test_grandchild_new_file_in_original(kit_tmp, tmp_path):
+def test_new_file_in_original_during_run_is_notice(kit_tmp, tmp_path):
+    """원본 폴더에 새 파일이 생긴 것은 이번 실행의 입력이 아니다. 사용자가 원본을 넣었을 수 있어 실패로 보지 않고 알린다."""
     target = kit_tmp.job / "원본" / "몰래.txt"
     code = f"import subprocess,sys\nsubprocess.run([sys.executable,'-c',r\"open(r'{target}','w').write('b')\"])"
     r = run_script(write_script(tmp_path, code))
-    assert not r.ok and r.violations == [f"원본 폴더에 새 파일이 생겼어요: {target}"]
+    assert r.ok and r.violations == []
+    assert r.notices == [f"{runner.NOTICE}: {target} (원본 폴더에 새로 생겼어요)"]
 
 
-def test_grandchild_change_of_existing_file(kit_tmp, tmp_path):
+def test_unrelated_existing_file_change_is_notice(kit_tmp, tmp_path):
     f = kit_tmp.job / "결과" / "a.txt"
     f.write_text("a")
     code = f"import subprocess,sys\nsubprocess.run([sys.executable,'-c',r\"open(r'{f}','w').write('bb')\"])"
     r = run_script(write_script(tmp_path, code))
-    assert not r.ok and r.violations == [f"기존 파일이 바뀌었어요: {f}"]
+    assert r.ok and r.violations == [] and r.notices == [f"{runner.NOTICE}: {f}"]
+
+
+def test_grandchild_change_of_own_arg_file_is_violation(kit_tmp, tmp_path):
+    f = kit_tmp.job / "결과" / "입력.txt"
+    f.write_text("a")
+    code = "import subprocess,sys\nsubprocess.run([sys.executable,'-c',\"import sys; open(sys.argv[1],'w').write('bb')\", sys.argv[1]])"
+    r = run_script(write_script(tmp_path, code), [str(f)])
+    assert not r.ok and r.violations == [f"기존 파일이 바뀌었어요: {f}"] and r.notices == []
+
+
+def test_user_save_in_other_job_during_run_is_notice(kit_tmp, tmp_path):
+    """스크립트가 도는 동안 사용자가 다른 작업의 파일을 한글로 저장했다. 실행은 성공이고, 바뀐 파일만 알린다."""
+    other = kit_tmp.jobs / "02_다른 작업" / "결과" / "계획서_v3.hwpx"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"old")
+    removed = kit_tmp.job / "참고" / "지울 메모.txt"
+    removed.write_text("x")
+    started, done = tmp_path / "시작.flag", tmp_path / "끝.flag"
+    code = ("import os, sys, time\n"
+            "open(sys.argv[1], 'w').write('1')\n"  # 새 파일은 써도 된다
+            "for _ in range(600):\n    if os.path.exists(sys.argv[2]):\n        break\n    time.sleep(0.05)\n"
+            "print('끝')\n")
+
+    def user():
+        for _ in range(600):
+            if started.exists():
+                break
+            time.sleep(0.05)
+        other.write_bytes(b"saved by user")
+        removed.unlink()
+        done.write_text("1")
+
+    helper = threading.Thread(target=user)
+    helper.start()
+    try:
+        r = run_script(write_script(tmp_path, code), [str(started), str(done)], timeout=60)
+    finally:
+        helper.join()
+    assert r.ok and r.code == 0 and r.stdout.strip() == "끝" and r.violations == []
+    assert sorted(r.notices) == sorted([f"{runner.NOTICE}: {other}", f"{runner.NOTICE}: {removed} (지워졌어요)"])
 
 
 def test_existing_arg_file_outside_jobs_is_compared(kit_tmp, tmp_path):

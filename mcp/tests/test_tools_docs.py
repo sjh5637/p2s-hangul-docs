@@ -1,11 +1,12 @@
 import asyncio
+import inspect
 import json
 import re
 import zipfile
 from pathlib import Path
 
 from conftest import FIRST_WORD, tool_names
-from p2s_mcp import paths
+from p2s_mcp import paths, runner
 from p2s_mcp.com_lock import hangul_lock
 from p2s_mcp.server import build_server
 from p2s_mcp.tools_docs import (SCRIPT_OPTIONS, diagram_demo, finalize_black, hwpx_inventory, hwpx_outline,
@@ -190,6 +191,25 @@ def test_run_build_script_waits_for_hangul_lock(kit_tmp):
     with hangul_lock():
         r = run_build_script(str(s))
     assert not r["ok"] and "한글 작업" in r["summary"]
+
+
+def test_run_build_script_timeout_capped_below_client_limit(kit_tmp, monkeypatch):
+    """도구 제한(600초)에 닿기 전에 끝나도록 기본 540초, 더 길게 줘도 540초까지만 기다린다."""
+    seen = []
+    real = runner.run_script
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs["timeout"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "run_script", spy)
+    s = kit_tmp.runtime / "b.py"
+    s.write_text("print(1)")
+    r = run_build_script(str(s))
+    assert r["ok"] and seen == [540] and "540초" not in r["summary"]
+    r = run_build_script(str(s), timeout=900)
+    assert r["ok"] and seen == [540, 540] and "540초" in r["summary"] and "900초" in r["summary"]
+    assert inspect.signature(run_build_script).parameters["timeout"].default == 540
 
 
 def test_run_build_script_timeout(kit_tmp):

@@ -18,7 +18,7 @@ import pytest
 from mcp.server.fastmcp import Image
 
 from conftest import JOB_NAME, KIT, SECOND_BODY_TEXT, _table_para, make_duplicate_entry_copy, tool_names
-from p2s_mcp import paths, runner, tools_verify
+from p2s_mcp import paths, preview, runner, tools_verify
 from p2s_mcp.pagefit import room_by_page
 from p2s_mcp.results import sha12
 from p2s_mcp.server import build_server
@@ -32,10 +32,11 @@ VERIFY_REL = Path(".claude") / "skills" / "p2s-hwpx-verify" / "scripts"
 REPORT_KEYS = {"file", "sha12", "doctor", "hangul", "pngs", "room_mm", "check_pdf", "text_diff", "not_run", "todo"}
 TODO = "바뀐 쪽 그림(pngs)은 직접 열어 보세요"
 
-FAKE_HWP = '''"""가짜 hwp.py(시험용). 한글 없이 결과 모양만 흉내 낸다. 환경 변수 FAKE_HWP: ok | left | sleep"""
+FAKE_HWP = '''"""가짜 hwp.py(시험용). 한글 없이 결과 모양만 흉내 낸다. 환경 변수 FAKE_HWP: ok | left | sleep | touch"""
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -48,6 +49,9 @@ if behaviour in ("left", "sleep"):
     registered.write_text("1", encoding="utf-8")
 if behaviour == "sleep":
     time.sleep(60)
+if behaviour == "touch":  # 한글로 여는 동안 다른 프로그램(사용자)이 FAKE_TOUCH 파일을 저장한다
+    subprocess.run([sys.executable, "-c", "import sys; open(sys.argv[1], 'w').write('saved')",
+                    os.environ["FAKE_TOUCH"]], check=True)
 import pymupdf
 pdf = workdir / "result.pdf"
 shutil.copyfile(os.environ["FAKE_PDF"], pdf)
@@ -272,6 +276,22 @@ def test_hangul_timeout_cleans_module(fake_kit, sample_hwpx, monkeypatch):
     assert "실패" in r["summary"] and not fake_kit.marker.exists()
 
 
+def test_user_save_during_hangul_keeps_success(fake_kit, kit_tmp, sample_hwpx, monkeypatch):
+    """한글로 여는 동안 사용자가 같은 작업의 다른 파일을 저장해도 확인은 성공이다. 바뀐 파일은 경고로만 알린다."""
+    saved = kit_tmp.job / "결과" / "사용자가 고친 판.hwpx"
+    saved.write_bytes(b"old")
+    monkeypatch.setenv("FAKE_HWP", "touch")
+    monkeypatch.setenv("FAKE_TOUCH", str(saved))
+    doc = kit_tmp.job / "결과" / "20261128_시험_v1.hwpx"
+    shutil.copyfile(sample_hwpx, doc)
+    r = hangul_verify(str(doc))
+    assert saved.read_text() == "saved"
+    assert r["ok"] and r["status"] == "COM_OK" and r["pages"] == 2
+    assert r["warnings"] == [f"{runner.NOTICE}: {saved}"] and r["summary"].startswith("⚠ 한글로 열었어요")
+    state = json.loads((preview.preview_dir(JOB_NAME) / "state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "확인 끝 — v1 · 쪽수 2"
+
+
 def test_hangul_convert_result(fake_kit, kit_tmp, tmp_path):
     hwp = tmp_path / "옛 문서.hwp"
     hwp.write_bytes(b"fake")
@@ -308,6 +328,23 @@ def test_verify_all_report_and_index(fake_kit, kit_tmp, tmp_path, sample_hwpx):
     verify_all(str(after), compare_to=str(sample_hwpx))
     misc = kit_tmp.runtime / "hwp" / "misc"
     assert sorted(d.name for d in misc.iterdir()) == ["sample_vr01", "v2_vr01", "v2_vr02"]
+
+
+def test_verify_all_skips_second_hangul_when_compare_to_timed_out(fake_kit, kit_tmp, tmp_path, sample_hwpx,
+                                                                 monkeypatch):
+    """비교할 판을 여는 데 시간이 다 갔으면 이번 판은 한글로 다시 열지 않는다(두 번이면 도구 제한 600초를 넘는다)."""
+    monkeypatch.setenv("FAKE_HWP", "sleep")
+    monkeypatch.setattr(tools_verify, "HANGUL_TIMEOUT", 3)
+    after = tmp_path / "v2.hwpx"
+    shutil.copyfile(sample_hwpx, after)
+    r = verify_all(str(after), compare_to=str(sample_hwpx))
+    rep = r["report"]
+    assert sorted(d.name for d in (kit_tmp.runtime / "hwp" / "misc").iterdir()) == ["sample_vr01"]  # 한 번만 열었다
+    assert r["ok"] is False and rep["hangul"] == "미확인" and rep["pngs"] == "미확인"
+    assert rep["not_run"] == ["hangul", "render", "check_pdf"]
+    assert "이번 판은 한글로 열지 않았어요" in r["summary"] and "hangul_verify" in r["summary"]
+    assert rep["text_diff"]["same"] is True  # 한글이 필요 없는 글 대조는 돈다
+    assert not fake_kit.marker.exists()  # 끊긴 한글 작업의 보안 모듈 값은 정리했다
 
 
 def test_verify_all_without_compare_to(fake_kit, sample_hwpx):

@@ -1,4 +1,5 @@
-"""MCP 시험 바탕. 실제 작업/ 폴더는 건드리지 않고 kit_tmp의 임시 폴더만 쓴다."""
+"""MCP 시험 바탕. 진짜 작업/·.runtime/·docs/는 건드리지 않는다. 모든 시험이 임시 폴더를 쓰고
+(isolated_kit_dirs), 작업 폴더 모양이 필요한 시험은 kit_tmp를 쓴다."""
 
 import asyncio
 import os
@@ -32,6 +33,18 @@ def pytest_collection_modifyitems(config, items):
         for marker, env in _GATES.items():
             if marker in item.keywords and os.environ.get(env) != "1":
                 item.add_marker(pytest.mark.skip(reason=f"{env}=1일 때만 돌아요"))
+
+
+@pytest.fixture(autouse=True)
+def isolated_kit_dirs(tmp_path_factory, monkeypatch):
+    """모든 시험이 진짜 작업/·.runtime/·docs/ 대신 시험마다 새 임시 폴더를 쓴다. 도구를 부르면 사용 기록
+    (usage.jsonl)과 해시 캐시가 쌓이고 실행 전후 대조가 작업 폴더 전체를 읽기 때문이다.
+    kit_tmp를 쓰는 시험은 kit_tmp가 이 값을 다시 바꾼다(자동 픽스처가 먼저 돈다)."""
+    base = tmp_path_factory.mktemp("kit_dirs")
+    for env, name in (("P2S_JOBS_DIR", "작업"), ("P2S_RUNTIME_DIR", ".runtime"), ("P2S_DOCS_DIR", "docs")):
+        (base / name).mkdir()
+        monkeypatch.setenv(env, str(base / name))
+    return base
 
 
 @pytest.fixture(autouse=True)
@@ -198,6 +211,21 @@ def edited_copy_of(pdf: Path, page: int, tmp: Path) -> Path:
     doc.save(out)
     doc.close()
     return out
+
+
+def broken_image_pdf(path: Path) -> Path:
+    """그림 자리가 없는 객체(999 0 R)를 가리키는 PDF. 읽을 때 PyMuPDF가 "MuPDF error: …"를 찍는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=200, height=200)
+    page.insert_text((20, 100), "그림이 빠진 쪽", fontname="korea", fontsize=12)
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 4, 4), False)
+    pix.clear_with(200)
+    page.insert_image(pymupdf.Rect(10, 10, 60, 60), pixmap=pix)
+    name = page.get_images()[0][7]
+    doc.xref_set_key(page.xref, f"Resources/XObject/{name}", "999 0 R")
+    doc.save(path)
+    doc.close()
+    return path
 
 
 def tool_names(server) -> set[str]:

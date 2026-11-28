@@ -3,16 +3,21 @@
 import asyncio
 import os
 import re
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import pymupdf
 import pytest
 
-from conftest import JOB_NAME, KIT, tool_names
-from p2s_mcp import guards, improve, jobs, knowledge, paths, server, tools_docs, tools_hwpx, tools_preview, tools_verify
+from conftest import JOB_NAME, KIT, VENV_PYTHON, broken_image_pdf, tool_names, write_script
+from p2s_mcp import (guards, improve, jobs, knowledge, pagefit, paths, server, tools_docs, tools_hwpx, tools_preview,
+                     tools_verify)
 from p2s_mcp.knowledge import guide, list_topics, read_topic
+from p2s_mcp.preview_layout import page_layout
 from p2s_mcp.server import build_server, housekeeping, start_housekeeping
 
 PKG = Path(knowledge.__file__).parent
@@ -193,6 +198,39 @@ def test_unknown_group_means_all():
 
 def test_all_tools_registered():
     assert len(tool_names(build_server())) >= EXPECTED_MIN_TOOLS
+
+
+# ---- 서버 stdout은 MCP 통로뿐 ----
+
+def test_pymupdf_messages_go_to_stderr_after_server_setup(capfd, monkeypatch, tmp_path, sample_hwpx):
+    """PyMuPDF는 고장 난 PDF를 읽으며 "MuPDF error: …"를 기본으로 sys.stdout에 찍는다. 서버가 프로세스 안에서
+    PDF를 읽으므로(쪽수, 남은 공간, 미리보기) 서버를 만든 뒤에는 stderr로 가야 한다."""
+    monkeypatch.setattr(pymupdf, "_g_out_message", sys.stdout)  # 서버를 켤 때의 기본값(그때의 sys.stdout)
+    build_server()
+    pdf = broken_image_pdf(tmp_path / "그림 빠짐.pdf")
+    tools_verify._page_count(pdf)
+    pagefit.room_by_page(pdf, sample_hwpx)
+    with pymupdf.open(pdf) as doc:
+        page_layout(doc[0])
+    out, err = capfd.readouterr()
+    assert out == "" and "MuPDF error" in err
+
+
+READ_BROKEN_PDF = """import sys
+from p2s_mcp import pagefit, server
+server.build_server()
+print(pagefit.room_by_page(sys.argv[1], sys.argv[2]), file=sys.stderr)
+"""
+
+
+def test_server_process_stdout_stays_empty_on_broken_pdf(tmp_path, sample_hwpx):
+    """서버처럼 build_server()를 부른 프로세스가 고장 난 PDF를 읽어도 stdout에는 아무것도 나오지 않는다."""
+    pdf = broken_image_pdf(tmp_path / "그림 빠짐.pdf")
+    script = write_script(tmp_path / "스크립트", READ_BROKEN_PDF, "read_broken.py")
+    run = subprocess.run([str(VENV_PYTHON), "-X", "utf8", str(script), str(pdf), str(sample_hwpx)],
+                         cwd=tmp_path, capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+    assert run.returncode == 0, run.stderr.decode("utf-8", errors="replace")
+    assert run.stdout == b"" and b"MuPDF error" in run.stderr
 
 
 # ---- 키트 밖 조용히 ----

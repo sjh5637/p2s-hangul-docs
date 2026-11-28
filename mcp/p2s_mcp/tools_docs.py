@@ -48,7 +48,8 @@ SCRIPT_OPTIONS: dict[str, set[str]] = {
 BUILD_PATHS = (DIAGRAM, "hwpx/scripts", "p2s-hwpx-verify/scripts", YEARLY)
 ONLY_KIT_SCRIPTS = "작업 폴더나 .runtime 안의 .py 파일만 돌릴 수 있어요"
 DELETE_NOTE = "지운 글자는 파랗게 표시할 수 없어요. 새로 넣은 글자만 파랗게 돼요"
-BUILD_TIMEOUT = 600
+# 기본값이자 최댓값. MCP 클라이언트 도구 제한(600초)에 닿기 전에 끊고 결과를 돌려줄 여유(잠금·정리·대조)를 둔다
+BUILD_TIMEOUT = 540
 
 
 # ---- 공통 ----
@@ -220,22 +221,26 @@ def run_build_script(
     script: Annotated[str, Field(description="돌릴 .py 경로(작업 폴더나 .runtime 안)")],
     args: Annotated[list[str] | None, Field(description="스크립트에 넘길 값")] = None,
     outputs: Annotated[list[str] | None, Field(description="스크립트가 새로 만들 파일 경로들")] = None,
-    timeout: Annotated[int, Field(description="제한 시간(초)")] = BUILD_TIMEOUT,
+    timeout: Annotated[int, Field(description=f"제한 시간(초, 최대 {BUILD_TIMEOUT}초)")] = BUILD_TIMEOUT,
 ) -> dict:
     """도식·올해용 파일을 만들려고 즉석에서 짠 파이썬 스크립트를 돌려요. 즉석에서 짠 스크립트도 이 도구로 돌리면 원본 보호가 걸려요. 스크립트는 hwpx_objkit, edit_hwpx 같은 키트 모듈을 가져다 쓸 수 있어요."""
     if timeout < 1:
         raise ValueError("timeout은 1초 이상으로 주세요")
+    limit = min(timeout, BUILD_TIMEOUT)
     src = _build_script(script)
     outs = [guards.check_output(o) for o in (outputs or [])]
     extra_paths = [paths.skills_dir() / rel for rel in BUILD_PATHS]
     with hangul_lock():  # 스크립트가 한글 COM을 부를 수도 있다
-        run = runner.run_script(src, [str(a) for a in (args or [])], outputs=outs, timeout=timeout,
+        run = runner.run_script(src, [str(a) for a in (args or [])], outputs=outs, timeout=limit,
                                 extra_paths=extra_paths, cwd=src.parent)
     if run.timed_out:
-        failed = f"스크립트가 {timeout}초 안에 끝나지 않았어요"
+        failed = f"스크립트가 {limit}초 안에 끝나지 않았어요"
     else:
         failed = "스크립트가 끝까지 돌지 못했어요"
-    return finish(run, "스크립트를 돌렸어요", failed, outs)
+    result = finish(run, "스크립트를 돌렸어요", failed, outs)
+    if limit < timeout:
+        result["summary"] += f". 제한 시간은 {BUILD_TIMEOUT}초까지라 {timeout}초 대신 {BUILD_TIMEOUT}초로 돌렸어요"
+    return result
 
 
 def register(mcp: FastMCP) -> None:

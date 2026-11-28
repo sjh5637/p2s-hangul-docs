@@ -2,7 +2,9 @@
 
 스크립트는 .venv 파이썬 하위 프로세스에서 `_guarded_run.py`를 거쳐 돈다. 첫째 겹은 그 안의 쓰기 감시
 (원본/ 쓰기와 있던 파일 덮어쓰기를 막는다), 둘째 겹은 실행 전후 대조(감시가 못 보는 손자 프로세스·
-C 수준 쓰기를 잡는다)다. 창을 띄우지 않고, 서버의 stdin을 물려주지 않으며, 서버 stdout에는 아무것도 쓰지 않는다.
+C 수준 쓰기를 잡는다)다. 대조에서 이번 실행에 넘긴 파일이 바뀌었으면 실패(violations)로, 그 밖의 파일이
+바뀌었으면 알림(notices)으로 돌려준다. 사용자가 그동안 한글로 저장했을 수 있기 때문이다.
+창을 띄우지 않고, 서버의 stdin을 물려주지 않으며, 서버 stdout에는 아무것도 쓰지 않는다.
 """
 
 import json
@@ -13,7 +15,7 @@ import sys
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
 
@@ -26,6 +28,7 @@ _TRIM_OVER = 20_000  # 이보다 길면
 _TRIM_KEEP = 10_000  # 앞뒤로 이만큼만 남긴다
 _KILL_WAIT = 10  # 프로세스 트리를 끊은 뒤 끝나기를 기다리는 시간(초)
 _READ_GRACE = 5  # 스크립트가 끝난 뒤 출력 통로가 닫히기를 기다리는 시간(초). 손자 프로세스가 쥐고 있을 수 있다
+NOTICE = "실행하는 동안 바뀐 파일이 있어요. 직접 저장했을 수 있어요"
 
 
 @dataclass
@@ -36,8 +39,10 @@ class RunResult:
     stderr: str
     seconds: float
     timed_out: bool
-    violations: list[str]
+    violations: list[str]  # 감시가 막은 일과 이번 실행에 넘긴 파일의 변화. 있으면 ok는 False
     stdout_file: str | None = None  # stdout이 길어 잘렸으면 잘리기 전 전체를 담은 파일
+    # 실행하는 동안 바뀐 그 밖의 파일(사용자가 직접 저장했을 수 있다). 알리기만 하고 ok는 바꾸지 않는다
+    notices: list[str] = field(default_factory=list)
 
 
 def full_stdout(run: RunResult) -> str:
@@ -157,24 +162,33 @@ def _guard_lines(text: str) -> list[str]:
 
 
 def _change_message(change: guards.Change) -> str:
-    if change.kind == "added":
-        return f"원본 폴더에 새 파일이 생겼어요: {change.path}"
     what = "원본 파일" if change.in_original else "기존 파일"
     tail = " (지워졌어요)" if change.kind == "removed" else ""
     return f"{what}이 바뀌었어요: {change.path}{tail}"
 
 
-def _snapshot_violations(changes: list[guards.Change], owned_keys: list) -> list[str]:
-    """원본의 변화는 모두 알린다. 원본 밖은 맡긴 폴더 안이면 감시처럼 문제 삼지 않는다.
-    (새 출력은 실행 전 기록에 없으니 대조에 나오지 않는다. 나오는 것은 이미 있던 파일의 변화뿐이다.)"""
-    messages = []
+def _notice_message(change: guards.Change) -> str:
+    tail = {"removed": " (지워졌어요)", "added": " (원본 폴더에 새로 생겼어요)"}.get(change.kind, "")
+    return f"{NOTICE}: {change.path}{tail}"
+
+
+def _sort_changes(changes: list[guards.Change], owned_keys: list, own_keys: set) -> tuple[list[str], list[str]]:
+    """실행 전후 대조에서 나온 변화를 (위반, 알림)으로 나눈다.
+    - 원본 밖이고 맡긴 폴더 안: 감시처럼 문제 삼지 않는다.
+    - 이번 실행에 넘긴 파일(인자로 준 파일, 출력으로 정한 파일): 위반. 실행이 그 파일을 바꾼 것으로 본다.
+    - 그 밖(다른 작업 파일, 원본 폴더에 새로 넣은 파일 등): 알림. 실행하는 동안 사용자가 한글로 저장하거나
+      원본을 넣었을 수 있어 실패로 보지 않는다.
+    (새 출력은 실행 전 기록에 없으니 대조에 나오지 않는다. 나오는 것은 이미 있던 파일의 변화와 원본 폴더의 새 파일이다.)"""
+    violations, notices = [], []
     for change in changes:
-        if not change.in_original:
-            key = _key(change.path)
-            if key is not None and any(key[: len(o)] == o for o in owned_keys):
-                continue
-        messages.append(_change_message(change))
-    return messages
+        key = _key(change.path)
+        if not change.in_original and key is not None and any(key[: len(o)] == o for o in owned_keys):
+            continue
+        if key is not None and key in own_keys:
+            violations.append(_change_message(change))
+        else:
+            notices.append(_notice_message(change))
+    return violations, notices
 
 
 def _missing(p: Path) -> bool:
@@ -276,7 +290,8 @@ def run_script(script: Path, args: Sequence[str] = (), *, outputs: Sequence[Path
     base = Path(os.path.abspath(cwd)) if cwd is not None else Path.cwd()
     run_id = uuid.uuid4().hex
     run_tmp = paths.mcp_dir() / "tmp" / run_id
-    output_list = [(p, k) for p, k in _normalized(outputs, base) if _missing(p)]
+    all_outputs = _normalized(outputs, base)
+    output_list = [(p, k) for p, k in all_outputs if _missing(p)]
     owned_list = _normalized([*owned_dirs, paths.mcp_dir(), run_tmp], base)
     policy = {
         "forbidden_dirs": [str(d) for d in guards.original_dirs()],
@@ -295,8 +310,10 @@ def run_script(script: Path, args: Sequence[str] = (), *, outputs: Sequence[Path
         python_path.append(env["PYTHONPATH"])
     env["PYTHONPATH"] = os.pathsep.join(python_path)
 
-    extras = _existing_files(args, base)
-    before = guards.Snapshot.take(extras)
+    # 이번 실행에 넘긴 파일: 인자로 준 있는 파일과 출력으로 정했는데 이미 있던 파일. 작업 폴더 밖이어도 대조한다
+    own_files = _existing_files(args, base) + [p for p, k in all_outputs if (p, k) not in output_list]
+    own_keys = {k for k in (_key(p) for p in own_files) if k is not None}
+    before = guards.Snapshot.take(own_files)
     policy_dir = paths.mcp_dir() / "policy"
     policy_dir.mkdir(parents=True, exist_ok=True)
     policy_path = policy_dir / f"{run_id}.json"
@@ -320,9 +337,9 @@ def run_script(script: Path, args: Sequence[str] = (), *, outputs: Sequence[Path
                 pass
         shutil.rmtree(run_tmp, ignore_errors=True)  # 손자 프로세스가 쥐고 있으면 남을 수 있다(최선만 다한다)
 
-    after = guards.Snapshot.take(extras)
-    violations = _snapshot_violations(before.diff(after), [k for _, k in owned_list])
+    after = guards.Snapshot.take(own_files)
+    violations, notices = _sort_changes(before.diff(after), [k for _, k in owned_list], own_keys)
     violations += [line for line in _guard_lines(err) if line not in violations]
     ok = code == 0 and not timed_out and not violations
     stdout_file = _save_full(out) if len(out) > _TRIM_OVER else None
-    return RunResult(ok, code, _trim(out), _trim(err), seconds, timed_out, violations, stdout_file)
+    return RunResult(ok, code, _trim(out), _trim(err), seconds, timed_out, violations, stdout_file, notices)

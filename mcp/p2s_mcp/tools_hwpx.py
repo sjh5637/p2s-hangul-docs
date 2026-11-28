@@ -74,6 +74,8 @@ BLOCKED: dict[str, set[str]] = {FINALIZE: {"--hancom", "--visible"}}
 
 # 도구가 스스로 지키는 쓰기 규칙: 이 플래그를 쓰면 --output도 있어야 한다(없으면 입력 파일을 제자리에서 고친다)
 _NEEDS_OUTPUT = {FINALIZE: {"--strip-linesegarray"}}
+# 거꾸로, --output은 이 플래그와 함께일 때만 파일을 만든다(없으면 스크립트가 쓰지 않아 거짓 실패가 난다)
+_OUTPUT_NEEDS = {FINALIZE: "--strip-linesegarray"}
 
 # extra_args로 넘길 수 있는 옵션(긴 이름과 짧은 이름 모두)
 ALLOWED: dict[str, set[str]] = {
@@ -89,6 +91,8 @@ _KIND = {rel: {long: kind for long, _, kind in specs} for rel, specs in _SPECS.i
 REFUSED = "이 옵션은 MCP로 넘길 수 없어요"
 MISSING_PACKAGE = "문서 만들기에 필요한 python-hwpx 패키지가 없어요. setup.ps1을 다시 실행해 주세요"
 NEED_OUTPUT = "output을 함께 주세요. 입력 파일을 제자리에서 고치는 일은 막아 두었어요"
+OUTPUT_NEEDS_STRIP = ("output은 strip_linesegarray와 함께 줄 때만 써요. 줄 배치 기록을 지우지 않으면 새 파일을 "
+                      "만들지 않아요. 점검만 하려면 output을 빼 주세요")
 
 
 def _refuse(item: str) -> GuardError:
@@ -138,6 +142,8 @@ def _run_hwpx(rel: str, positional: list, opts: dict[str, Any], extra_args: list
     effective = {long for long, _ in pairs}
     if effective & _NEEDS_OUTPUT.get(rel, set()) and "--output" not in effective:
         raise GuardError(NEED_OUTPUT)
+    if rel in _OUTPUT_NEEDS and "--output" in effective and _OUTPUT_NEEDS[rel] not in effective:
+        raise ValueError(OUTPUT_NEEDS_STRIP)
     args: list[str] = [str(p) for p in positional]
     outs: list[Path] = list(outputs or [])
     for long, value in pairs:
@@ -252,7 +258,7 @@ def hwpx_page_guard(
     max_empty_fill_chars: Annotated[int | None, Field(description="빈 칸에 채울 수 있는 최대 글자 수")] = None,
     extra_args: _EXTRA = None,
 ) -> dict:
-    """고친 문서가 원래 문서에서 쪽수·구조·글 길이가 얼마나 달라졌는지 검사해요. 양식을 고칠 때 쪽이 밀리지 않았는지 확인하려고 써요."""
+    """고친 문서가 원래 문서와 비교해 글 길이·문단·표 구조가 얼마나 달라졌는지 보고 쪽이 밀릴 위험을 어림해요. 양식을 고칠 때 미리 점검하려고 쓰고, 쪽수를 세지는 않으니 실제 쪽수는 hangul_verify로 확인해 주세요."""
     ref = input_path(reference)
     opts = {
         "--output": _file(output), "--json": json_out, "--write-budget": write_budget,
@@ -262,8 +268,9 @@ def hwpx_page_guard(
         "--no-strict-paragraph-budget": no_strict_paragraph_budget, "--skip-text-drift": skip_text_drift,
         "--allow-empty-fill": allow_empty_fill, "--max-empty-fill-chars": max_empty_fill_chars,
     }
-    return _call(PAGE_GUARD, [], {"--reference": ref, **opts}, extra_args, "쪽 변화 검사를 통과했어요",
-                 "쪽 변화 검사에서 문제가 나왔어요", {"--write-budget", "--write-structure"})
+    return _call(PAGE_GUARD, [], {"--reference": ref, **opts}, extra_args,
+                 "쪽 밀림 위험 점검을 통과했어요. 실제 쪽수는 hangul_verify로 확인해 주세요",
+                 "쪽 밀림 위험 점검에서 문제가 나왔어요", {"--write-budget", "--write-structure"})
 
 
 @logged("hwpx_content_guard")
@@ -367,7 +374,7 @@ def hwpx_build(
 @logged("hwpx_finalize")
 def hwpx_finalize(
     input: Annotated[str, Field(description=".hwpx 파일 경로")],
-    output: Annotated[str | None, Field(description="줄 배치 기록을 지운 새 .hwpx 경로")] = None,
+    output: Annotated[str | None, Field(description="줄 배치 기록을 지운 새 .hwpx 경로(strip_linesegarray와 함께 줘요)")] = None,
     strip_linesegarray: Annotated[bool, Field(description="줄 배치 기록을 지워 한글이 다시 계산하게 해요(output 필요)")] = False,
     layout: Annotated[bool, Field(description="표 밀도·들여쓰기 경고를 봐요")] = False,
     json_path: Annotated[str | None, Field(description="보고서를 저장할 새 .json 경로")] = None,

@@ -2,7 +2,7 @@
 
 키트 스크립트는 import하지 않고 공통 실행 통로(runner)가 .venv 파이썬 하위 프로세스로 돌린다
 (원본 보호, 덮어쓰기 금지, 하위 프로세스 입력 비우기). 키트 위치는 paths.kit_root()가 정한다.
-서버는 stdout에 MCP 통신 말고는 아무것도 쓰지 않는다.
+서버는 stdout에 MCP 통신 말고는 아무것도 쓰지 않는다(PyMuPDF 메시지도 stderr로 돌린다, quiet_pymupdf).
 
 환경 변수:
 - P2S_MCP_TOOLS: all(기본) | core. core면 묶음이 extra인 모듈(tools_docs, tools_hwpx)을 달지 않는다.
@@ -19,6 +19,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+import pymupdf
 from mcp.server.fastmcp import FastMCP
 
 from . import guards, improve, jobs, knowledge, paths, tools_docs, tools_hwpx, tools_preview, tools_verify
@@ -44,8 +45,20 @@ def _inside_kit(cwd: Path | None) -> bool:
         return False
 
 
+def quiet_pymupdf() -> None:
+    """PyMuPDF는 고장 난 PDF를 읽을 때 "MuPDF error: …"를 기본으로 sys.stdout에 찍는다. 서버는 프로세스 안에서
+    PDF를 읽으므로(쪽수, 남은 공간, 미리보기) 그 말을 stderr(fd 2)로 돌린다. 서버 stdout은 MCP 통로다.
+    환경 변수(PYMUPDF_MESSAGE)로 하지 않는다: 하위 프로세스로 도는 키트 스크립트는 명령줄 때와 같게 둔다.
+    stderr가 없는 프로세스면 버린다(stdout으로 두지는 않는다)."""
+    try:
+        pymupdf.set_messages(fd=2)
+    except OSError:
+        pymupdf.set_messages(path=os.devnull)
+
+
 def build_server(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> FastMCP:
     """서버를 만든다. cwd는 서버를 켠 위치(기본: 지금 위치), env는 환경 변수(기본: os.environ)."""
+    quiet_pymupdf()
     env = os.environ if env is None else env
     inside = _inside_kit(cwd)
     if env.get(REQUIRE_KIT_ENV) == "1" and not inside:

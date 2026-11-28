@@ -19,6 +19,8 @@ GROUP = "core"
 
 WAITING = "대기 중"
 JOB_HELP = "작업 번호나 작업 폴더 이름(예: 1, 01, 01_계획서)"
+# 한글 확인은 길어야 420초(tools_verify.HANGUL_TIMEOUT)다. 시계가 이보다 오래 돌고 있으면 세션이 끊긴 것으로 본다
+STALE_TIMER = 600
 
 
 @logged("preview_open")
@@ -28,10 +30,13 @@ def preview_open(job: Annotated[str, Field(description=JOB_HELP)]) -> dict:
     index = preview.ensure_page(job)
     if not index.is_file():
         raise FileNotFoundError("미리보기 화면 파일(index.html)을 준비하지 못했어요. 키트 설치를 확인해 주세요")
+    summary = f"{folder.name} 미리보기를 켰어요"
     if not (index.parent / "state.json").is_file():
         preview.set_status(job, WAITING)  # 아직 아무 상태도 없으면 머리줄만 있는 상태를 둔다
+    elif preview.reset_stale_timer(job, WAITING, STALE_TIMER):
+        summary += f". 멈춰 있던 '확인 중' 표시는 '{WAITING}'으로 바꿨어요"
     os.startfile(str(index))
-    return {"ok": True, "summary": f"{folder.name} 미리보기를 켰어요", "index": str(index)}
+    return {"ok": True, "summary": summary, "index": str(index)}
 
 
 @logged("preview_status")

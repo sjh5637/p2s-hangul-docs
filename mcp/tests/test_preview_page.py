@@ -27,6 +27,14 @@ def _state(job: str = "01") -> dict:
     return json.loads((preview_dir(job) / "state.json").read_text(encoding="utf-8"))
 
 
+def _node() -> str:
+    """node 실행 파일. Node.js는 선택 설치라 없으면 그 시험을 건너뛴다."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js가 없어 자바스크립트 시험은 건너뛰어요(선택 설치)")
+    return node
+
+
 def _node_eval(state: dict, expr: str, tmp: Path):
     """app.js를 문서 없이(node) 읽고 expr을 돌린 값을 돌려준다. expr 안에서 S는 state, P는 쪽 목록."""
     data = tmp / "state.json"
@@ -43,16 +51,23 @@ def _node_eval(state: dict, expr: str, tmp: Path):
         "const fn = vm.runInContext('(function (S, P) { return ' + read(4) + '; })', ctx);\n"
         "process.stdout.write(JSON.stringify(fn(state, state.pages)));\n",
         encoding="utf-8")
-    run = subprocess.run(["node", str(script), str(STATIC / "app.js"), str(data), str(code)],
+    run = subprocess.run([_node(), str(script), str(STATIC / "app.js"), str(data), str(code)],
                          capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
     assert run.returncode == 0, run.stderr.decode("utf-8", errors="replace")
     return json.loads(run.stdout.decode("utf-8"))
 
 
+def test_node_tests_skip_without_node(monkeypatch):
+    """Node.js는 선택 설치다. 없는 PC에서는 자바스크립트 시험을 실패 대신 건너뛴다."""
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    with pytest.raises(pytest.skip.Exception, match="Node.js"):
+        _node()
+
+
 # ---- 계획서의 시험 ----
 
 def test_js_syntax():
-    assert subprocess.run(["node", "--check", str(STATIC / "app.js")]).returncode == 0
+    assert subprocess.run([_node(), "--check", str(STATIC / "app.js")]).returncode == 0
 
 
 def test_copy_formats_in_js():
@@ -287,6 +302,24 @@ def test_preview_open_writes_waiting_state_once(kit_tmp, monkeypatch):
     set_status("01", "새 판 만드는 중")
     preview_open("01")  # 이미 상태가 있으면 그대로 둔다
     assert _state()["status"] == "새 판 만드는 중"
+
+
+def test_preview_open_resets_stale_timer(kit_tmp, monkeypatch):
+    """확인 중에 세션이 끊기면 끝 훅이 돌지 않아 "확인 중 (N분째)"가 멈추지 않는다. 한글 확인은 길어야 420초이므로
+    600초보다 오래된 시계는 미리보기를 켤 때 "대기 중"으로 되돌린다. 아직 도는 시계는 그대로 둔다."""
+    monkeypatch.setattr(os, "startfile", lambda p: None)
+    set_status("01", "한글로 열어 확인 중", note="2쪽 표 고친 판", timer=True)
+    st = _state()
+    preview._write_state(preview_dir("01"), {**st, "status_since": st["status_since"] - 601_000})
+    r = preview_open("01")
+    st = _state()
+    assert r["ok"] and st["status"] == "대기 중" and st["status_since"] is None and st["note"] == "2쪽 표 고친 판"
+    assert "대기 중" in r["summary"]
+    set_status("01", "한글로 열어 확인 중", timer=True)
+    st = _state()
+    preview._write_state(preview_dir("01"), {**st, "status_since": st["status_since"] - 300_000})
+    r = preview_open("01")
+    assert _state()["status"] == "한글로 열어 확인 중" and _state()["status_since"] and "대기 중" not in r["summary"]
 
 
 def test_preview_open_unknown_job_is_polite(kit_tmp, monkeypatch):

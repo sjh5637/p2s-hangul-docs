@@ -534,6 +534,7 @@ def verify_all(
 
     # 3. 쪽수 비교 대상. 기록에 없으면 그것도 한글로 연다(미리보기가 이번 판으로 끝나도록 먼저 연다)
     pages_before: int | str = UNCHECKED
+    skip_hangul = None  # 이번 판을 한글로 열지 않는 이유
     if before is not None:
         known = _index_pages(_sha256(before))
         if known is not None:
@@ -544,12 +545,16 @@ def verify_all(
                 steps.append(prev)
             if prev is not None and prev["ok"]:
                 pages_before = prev["pages"]
+            elif prev is not None and prev.get("status") == "TIMEOUT":
+                # 한 번 더 열면 두 번의 제한 시간이 도구 제한(600초)을 넘는다
+                skip_hangul = (f"비교할 판을 한글로 여는 데 {HANGUL_TIMEOUT}초가 넘게 걸려 멈췄어요. 도구 제한 시간을 "
+                               "넘지 않게 이번 판은 한글로 열지 않았어요. 이번 판은 hangul_verify로 따로 확인해 주세요")
             else:
                 problems.append("비교할 판을 한글로 열지 못해 쪽수 비교는 미확인이에요: "
                                 + (busy or prev["summary"]))
 
     # 2. 한글로 열기
-    current, busy = _try_hangul(src)
+    current, busy = (None, skip_hangul) if skip_hangul else _try_hangul(src)
     if current is None:
         problems.append(busy)
         report["not_run"] += ["hangul", "render", "check_pdf"]

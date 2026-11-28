@@ -31,7 +31,8 @@ def sha12(path: Path) -> str:
 
 
 def from_run(run: RunResult, summary: str, outputs: Sequence[Path] = (), **extra) -> dict:
-    warnings = list(run.violations)
+    """경고에는 위반(실패)과 알림(실행하는 동안 바뀐 다른 파일)을 함께 싣고 요약 앞에 ⚠를 붙인다. ok는 run.ok 그대로다."""
+    warnings = [*run.violations, *run.notices]
     found = []
     for p in outputs:
         p = Path(p)

@@ -1,3 +1,4 @@
+import inspect
 import json
 from pathlib import Path
 
@@ -82,6 +83,14 @@ def test_page_guard_writes_budget_and_checks(sample_hwpx, kit_tmp):
     assert r["ok"]
 
 
+def test_page_guard_says_it_estimates_not_counts_pages(sample_hwpx, kit_tmp):
+    """page_guard.py는 쪽수를 세지 못한다(쪽이 밀릴 위험만 어림한다). 설명과 결과가 쪽수를 확인했다고 하지 않는다."""
+    desc = inspect.cleandoc(hwpx_page_guard.__doc__)
+    assert "위험" in desc and "hangul_verify" in desc and "쪽수·구조" not in desc
+    r = hwpx_page_guard(str(sample_hwpx), output=str(sample_hwpx))
+    assert r["ok"] and "위험" in r["summary"] and "hangul_verify" in r["summary"]
+
+
 def test_finalize_strip_needs_output(sample_hwpx, kit_tmp):
     before = sample_hwpx.read_bytes()
     r = hwpx_finalize(str(sample_hwpx), strip_linesegarray=True)
@@ -89,6 +98,16 @@ def test_finalize_strip_needs_output(sample_hwpx, kit_tmp):
     r = hwpx_finalize(str(sample_hwpx), extra_args=["--strip-linesegarray"])
     assert not r["ok"]
     assert sample_hwpx.read_bytes() == before
+
+
+def test_finalize_output_needs_strip(sample_hwpx, kit_tmp):
+    """줄 배치 기록을 지우지 않으면 스크립트는 새 파일을 만들지 않는다. output만 주면 거짓 실패 대신 미리 알린다."""
+    out = kit_tmp.job / "결과" / "f.hwpx"
+    for kwargs in ({"output": str(out)}, {"extra_args": ["--output", str(out)]}, {"extra_args": [f"-o={out}"]},
+                   {"output": str(out), "layout": True}):
+        r = hwpx_finalize(str(sample_hwpx), **kwargs)
+        assert r["ok"] is False and "strip_linesegarray" in r["summary"] and "함께" in r["summary"], kwargs
+    assert not out.exists()
 
 
 def test_finalize_strip_with_output(sample_hwpx, kit_tmp):
