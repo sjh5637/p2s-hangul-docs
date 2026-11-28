@@ -4,3 +4,5 @@ pymupdf>=1.24    # PDF 렌더링·검사
 pillow>=10.0     # 그림 부품·사진 자르기
 pywin32>=306     # 한글 COM
 pyhwpx>=0.35     # 한글 COM 보안 승인 모듈 DLL(작업 중에만 등록)
+mcp==1.30.0      # MCP 서버(FastMCP). 2.x 는 FastMCP 이름이 바뀌어 1.x 에 고정
+pytest==9.2.0    # MCP 서버 시험

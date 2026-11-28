@@ -1,0 +1,4 @@
+[mcp_servers.p2s-hangul]
+command = ".venv/Scripts/python.exe"
+args = ["-X", "utf8", "-m", "p2s_mcp"]
+tool_timeout_sec = 600

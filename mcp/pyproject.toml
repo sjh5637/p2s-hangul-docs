@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "p2s-hangul-mcp"
+version = "0.1.0"
+description = "한글(HWP/HWPX) 문서작업 키트의 스크립트·스킬을 MCP 도구로 내주는 서버"
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.30,<2"]
+
+[tool.setuptools]
+packages = ["p2s_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "hangul: 한글(COM)이 필요한 시험. P2S_TEST_HANGUL=1 일 때만 돈다",
+    "browser: 브라우저가 필요한 시험. P2S_TEST_BROWSER=1 일 때만 돈다",
+]

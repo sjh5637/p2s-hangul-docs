@@ -1,5 +1,8 @@
 {
   "enabledPlugins": {
     "caveman@caveman": false
+  },
+  "env": {
+    "MCP_TOOL_TIMEOUT": "600000"
   }
 }
