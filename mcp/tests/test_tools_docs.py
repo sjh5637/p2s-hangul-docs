@@ -222,3 +222,11 @@ def test_script_options_name_real_scripts():
         assert all(f'"{o}"' in source or f"'{o}'" in source for o in options), rel
     assert SCRIPT_OPTIONS["p2s-updating-yearly-hwp-docs/scripts/wrap_est.py"] == {"--cap1", "--cap2", "--prefix", "-a"}
     assert len(SCRIPT_OPTIONS) == 7
+
+
+def test_mark_edits_refuses_bad_color(sample_hwpx, kit_tmp):
+    for bad in ("red", '#00"FF', "#0000FF\n", 5):
+        out = kit_tmp.job / "결과" / "c.hwpx"
+        r = mark_edits(str(sample_hwpx), {**BLUE, "color": bad}, str(out))
+        assert not r["ok"] and "color" in r["summary"] and not out.exists()
+    assert not list((paths.mcp_dir() / "tmp").glob("*.json"))

@@ -57,6 +57,12 @@ def _run(rel: str, args, **kwargs) -> runner.RunResult:
     return runner.run_script(paths.script(rel), [str(a) for a in args], cwd=paths.kit_root(), **kwargs)
 
 
+def _check_color(color) -> None:
+    """스크립트가 색 값을 header.xml에 그대로 넣으므로 #RRGGBB만 받는다."""
+    if not isinstance(color, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
+        raise ValueError("color는 #0000FF 같은 6자리 색 값으로 주세요")
+
+
 def _same(a: Path, b: Path) -> bool:
     return paths.norm_parts(a) == paths.norm_parts(b)
 
@@ -157,6 +163,8 @@ def mark_edits(
     """작년 문서의 글을 올해 글로 바꾸고 바뀐 곳만 파란 글자로 표시해 검토용 초안을 만들어요. 올해용으로 고칠 때 먼저 쓰고, 사용자가 파란 곳을 보고 직접 고쳐요."""
     src = _input(input)
     out = _output(src, output)
+    if "color" in edits:
+        _check_color(edits["color"])
     if not isinstance(edits.get("edits"), list):
         raise ValueError('edits에는 "edits" 목록이 있어야 해요')
     with _temp_input(".json", json.dumps(edits, ensure_ascii=False)) as spec:
@@ -172,8 +180,7 @@ def finalize_black(
     color: Annotated[str, Field(description="검게 바꿀 글자 색")] = "#0000FF",
 ) -> dict:
     """검토용 초안의 파란 글자를 모두 검은색으로 바꿔 최종본을 만들어요. 사용자가 파란 곳을 다 고친 뒤에 쓰고, 끝나면 check_pdf로 확인해요."""
-    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
-        raise ValueError("color는 #0000FF 같은 6자리 색 값으로 주세요")
+    _check_color(color)
     src = _input(input)
     out = _output(src, output)
     run = _run(FINALIZE_BLACK, [src, out, "--color", color], outputs=[out])
