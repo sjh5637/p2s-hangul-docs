@@ -211,3 +211,40 @@ def test_from_run_failure_and_warnings(tmp_path):
     assert r["ok"] is False and r["stderr"] == "오류" and r["stdout"] == "출력"
     assert r["warnings"] == ["원본이 바뀌었어요"] and r["summary"] == "⚠ 실패했어요"
     assert r["outputs"] == []
+
+
+def test_logged_async_tool(kit_tmp):
+    import asyncio
+
+    async def original(file: str, pages: int = 3) -> dict:
+        """비동기 설명이에요."""
+        await asyncio.sleep(0.2)
+        raise GuardError("원본 폴더에는 쓰지 않아요")
+
+    wrapped = logged("t")(original)
+    assert inspect.iscoroutinefunction(wrapped)
+    assert inspect.signature(wrapped) == inspect.signature(original)
+    assert wrapped.__doc__ == "비동기 설명이에요."
+    assert asyncio.run(wrapped(str(kit_tmp.job / "원본" / "a"))) == {"ok": False, "summary": "원본 폴더에는 쓰지 않아요"}
+    line = _last_line()
+    assert line["ok"] is False and line["err"] == "guard" and line["job"] == "01" and line["sec"] >= 0.15
+
+
+def test_logged_async_success_and_unexpected(kit_tmp):
+    import asyncio
+
+    @logged("t")
+    async def good():
+        await asyncio.sleep(0.1)
+        return {"ok": True}
+
+    @logged("t")
+    async def bad():
+        raise RuntimeError("뜻밖")
+
+    assert asyncio.run(good()) == {"ok": True}
+    line = _last_line()
+    assert line["ok"] is True and line["sec"] >= 0.05
+    with pytest.raises(RuntimeError):
+        asyncio.run(bad())
+    assert _last_line()["err"] == "RuntimeError"

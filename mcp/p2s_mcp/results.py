@@ -2,6 +2,7 @@
 
 import functools
 import hashlib
+import inspect
 import os
 import time
 from pathlib import Path
@@ -82,22 +83,39 @@ def _safe_log(tool, ok, seconds, kind, args, kwargs) -> None:
 
 def logged(tool: str) -> Callable:
     """도구 함수 감싸개. 걸린 시간과 결과를 사용 기록에 남기고, 사용자에게 보여 줄 오류는 결과로 바꾼다."""
+    def on_error(e: BaseException, start: float, args, kwargs) -> dict:
+        """보여 줄 오류는 결과로 돌려주고, 그 밖의 예외는 기록한 뒤 그대로 올린다."""
+        if isinstance(e, _HANDLED_TYPES):
+            kind = next(k for t, k in _HANDLED if isinstance(e, t))
+            _safe_log(tool, False, time.monotonic() - start, kind, args, kwargs)
+            return {"ok": False, "summary": str(e)}
+        _safe_log(tool, False, time.monotonic() - start, type(e).__name__, args, kwargs)
+        raise e
+
+    def on_done(result, start: float, args, kwargs):
+        ok = result.get("ok", True) if isinstance(result, dict) else True
+        _safe_log(tool, bool(ok), time.monotonic() - start, None, args, kwargs)
+        return result
+
     def decorate(fn: Callable) -> Callable:
-        @functools.wraps(fn)
-        def wrapper(*args, **kwargs):
-            start = time.monotonic()
-            try:
-                result = fn(*args, **kwargs)
-            except _HANDLED_TYPES as e:
-                kind = next(k for t, k in _HANDLED if isinstance(e, t))
-                _safe_log(tool, False, time.monotonic() - start, kind, args, kwargs)
-                return {"ok": False, "summary": str(e)}
-            except BaseException as e:
-                _safe_log(tool, False, time.monotonic() - start, type(e).__name__, args, kwargs)
-                raise
-            ok = result.get("ok", True) if isinstance(result, dict) else True
-            _safe_log(tool, bool(ok), time.monotonic() - start, None, args, kwargs)
-            return result
+        if inspect.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def wrapper(*args, **kwargs):
+                start = time.monotonic()
+                try:
+                    result = await fn(*args, **kwargs)
+                except BaseException as e:
+                    return on_error(e, start, args, kwargs)
+                return on_done(result, start, args, kwargs)
+        else:
+            @functools.wraps(fn)
+            def wrapper(*args, **kwargs):
+                start = time.monotonic()
+                try:
+                    result = fn(*args, **kwargs)
+                except BaseException as e:
+                    return on_error(e, start, args, kwargs)
+                return on_done(result, start, args, kwargs)
         return wrapper
     return decorate
 
