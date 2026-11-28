@@ -1,7 +1,10 @@
 """쓰기 규칙 검사와 실행 전후 대조. 원본/에는 쓰지 않고, 있는 파일은 덮어쓰지 않는다."""
 
 import hashlib
+import json
 import os
+import stat
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Literal
@@ -68,14 +71,47 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _entry(path: Path) -> _Entry | None:
-    """파일이 아니거나 상태를 못 읽으면 None. 내용을 못 읽으면 sha만 None."""
+def _cache_file() -> Path:
+    return paths.mcp_dir() / "hash_cache.json"
+
+
+def _load_cache() -> dict[str, dict]:
+    """해시 캐시. 없거나 깨졌으면 빈 캐시로 시작한다."""
+    try:
+        data = json.loads(_cache_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_cache(cache: dict[str, dict]) -> None:
+    """임시 파일에 쓴 뒤 바꿔치기한다. 마지막에 쓴 쪽이 이기고, 실패해도 조용히 넘어간다."""
+    tmp = None
+    try:
+        target = _cache_file()
+        tmp = target.with_name(f"{target.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError:
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _entry(path: Path, cached: dict | None = None) -> _Entry | None:
+    """파일이 아니거나 상태를 못 읽으면 None. 내용을 못 읽으면 sha만 None.
+    cached의 크기·수정시각이 같으면 해시를 다시 구하지 않는다."""
     try:
         st = path.stat()
     except OSError:
         return None
-    if not path.is_file():
+    if not stat.S_ISREG(st.st_mode):
         return None
+    if (isinstance(cached, dict) and cached.get("size") == st.st_size
+            and cached.get("mtime_ns") == st.st_mtime_ns and isinstance(cached.get("sha256"), str)):
+        return _Entry(path, st.st_size, st.st_mtime_ns, cached["sha256"])
     try:
         sha = _sha256(path)
     except OSError:
@@ -103,13 +139,21 @@ class Snapshot:
             for root, _dirs, names in os.walk(jobs, onerror=lambda _e: None):
                 candidates.extend(Path(root) / n for n in names)
         candidates.extend(Path(p) for p in extra)
+        old_cache = _load_cache()
+        new_cache: dict[str, dict] = {}
         for p in candidates:
             key = _key(p)
             if key in snap.files:
                 continue
-            entry = _entry(p)
-            if entry is not None:
-                snap.files[key] = entry
+            ckey = "/".join(key)
+            entry = _entry(p, old_cache.get(ckey))
+            if entry is None:
+                continue
+            snap.files[key] = entry
+            if entry.sha is not None:
+                new_cache[ckey] = {"size": entry.size, "mtime_ns": entry.mtime_ns, "sha256": entry.sha}
+        if new_cache != old_cache:
+            _save_cache(new_cache)
         return snap
 
     def diff(self, after: "Snapshot") -> list[Change]:

@@ -149,3 +149,44 @@ def test_snapshot_records_unreadable(kit_tmp, monkeypatch):
     f.write_bytes(b"bbb")
     [c] = snap.diff(Snapshot.take())  # 해시를 못 구했으면 크기·시각 차이만으로 바뀐 것으로 본다
     assert c.kind == "changed"
+
+
+def test_second_take_does_not_rehash(kit_tmp, monkeypatch):
+    from p2s_mcp import guards
+
+    (kit_tmp.job / "결과" / "a.txt").write_bytes(b"a")
+    (kit_tmp.job / "원본" / "b.txt").write_bytes(b"b")
+    calls = []
+    real = guards._sha256
+    monkeypatch.setattr(guards, "_sha256", lambda p: calls.append(p) or real(p))
+    Snapshot.take()
+    assert len(calls) == 2
+    Snapshot.take()
+    assert len(calls) == 2  # 안 바뀐 파일은 캐시를 쓴다
+    (kit_tmp.job / "결과" / "a.txt").write_bytes(b"aa")
+    Snapshot.take()
+    assert len(calls) == 3  # 바뀐 것만 다시 구한다
+    assert (kit_tmp.runtime / "mcp" / "hash_cache.json").is_file()
+
+
+def test_corrupt_cache_is_tolerated(kit_tmp):
+    f = kit_tmp.job / "결과" / "a.txt"
+    f.write_bytes(b"a")
+    cache = paths.mcp_dir() / "hash_cache.json"
+    for bad in ("{깨진", "[1, 2]", ""):
+        cache.write_text(bad, encoding="utf-8")
+        before = Snapshot.take()
+        f.write_bytes(b"b" + bad.encode("utf-8"))
+        [c] = before.diff(Snapshot.take())
+        assert c.kind == "changed"
+
+
+def test_cache_write_failure_does_not_raise(kit_tmp, monkeypatch):
+    (kit_tmp.job / "결과" / "a.txt").write_bytes(b"a")
+
+    def boom(*a, **k):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr("p2s_mcp.guards.os.replace", boom)
+    assert Snapshot.take().files
+    assert list((kit_tmp.runtime / "mcp").glob("*.tmp")) == []
