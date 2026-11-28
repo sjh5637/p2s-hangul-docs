@@ -39,8 +39,8 @@ def kit_tmp(tmp_path, monkeypatch):
     jobs = tmp_path / "작업"
     runtime = tmp_path / ".runtime"
     docs = tmp_path / "docs"
-    # 임시 폴더는 실행 통로가 마음대로 쓰게 두는 곳이다. tmp_path 자체가 시스템 임시 폴더 안이라
-    # 그대로 두면 작업 폴더 전체가 "임시 폴더 안"이 되어 덮어쓰기 금지가 시험에서 꺼진다. 따로 둔다.
+    # 시험 동안의 "시스템 임시 폴더". 진짜 %TEMP%를 건드리지 않고, 실행 전부터 있던 임시 파일을
+    # 덮어쓰지 못하는지 시험할 수 있게 작업 폴더와 따로 둔다.
     temp = tmp_path / "tmp"
     job = jobs / JOB_NAME
     for sub in ("원본", "결과", "참고"):

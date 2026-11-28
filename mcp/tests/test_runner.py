@@ -176,9 +176,8 @@ def test_folder_rules(kit_tmp, tmp_path):
     assert len(r.violations) == 2
 
 
-def test_devnull_and_temp_allowed(kit_tmp, tmp_path):
-    existing_temp = kit_tmp.temp / "있던 임시.txt"
-    existing_temp.write_text("old")
+def test_devnull_and_child_temp_allowed(kit_tmp, tmp_path):
+    new_in_system_temp = kit_tmp.temp / "새 임시.txt"
     code = (
         "import os, subprocess, sys, tempfile\n"
         "subprocess.run([sys.executable, '-c', 'pass'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)\n"
@@ -186,10 +185,58 @@ def test_devnull_and_temp_allowed(kit_tmp, tmp_path):
         "open(f.name, 'w').write('2')\n"
         "os.remove(f.name)\n"
         "with tempfile.TemporaryDirectory() as d:\n    open(os.path.join(d, 'a'), 'w').write('a')\n"
-        f"open(r'{existing_temp}', 'w').write('new')\n")
+        "print(tempfile.gettempdir())\n"
+        # 시스템 임시 폴더에 새로 만든 파일은 이번 실행이 만든 것이라 다시 써도 된다
+        f"p = r'{new_in_system_temp}'\nopen(p, 'w').write('1')\nopen(p, 'w').write('2')\nos.remove(p)\n")
     r = run_script(write_script(tmp_path, code))
     assert r.ok, (r.stderr, r.violations)
-    assert existing_temp.read_text() == "new"
+    child_temp = Path(r.stdout.strip())
+    assert child_temp.parent == kit_tmp.runtime / "mcp" / "tmp"  # 하위 프로세스의 TEMP는 이번 실행 전용 폴더
+
+
+def test_existing_file_in_system_temp_refused(kit_tmp, tmp_path):
+    existing_temp = kit_tmp.temp / "있던 임시.txt"  # kit_tmp가 시스템 임시 폴더를 이곳으로 바꿔 둔다
+    existing_temp.write_text("old")
+    code = ("import os\n"
+            f"p = r'{existing_temp}'\n"
+            "for step, call in (('덮어쓰기', lambda: open(p, 'w')), ('지우기', lambda: os.remove(p))):\n"
+            "    try:\n        call()\n    except PermissionError:\n        print(step, '막힘')\n")
+    r = run_script(write_script(tmp_path, code))
+    assert r.stdout.splitlines() == ["덮어쓰기 막힘", "지우기 막힘"], r.stderr
+    assert not r.ok and r.violations == [f"P2S-GUARD 이미 있는 파일 덮어쓰기 거절: {existing_temp}"]
+    assert existing_temp.read_text() == "old"
+
+
+def test_existing_temp_arg_change_is_reported(kit_tmp, tmp_path):
+    arg = kit_tmp.temp / "인자.txt"
+    arg.write_text("a")
+    code = "import subprocess,sys\nsubprocess.run([sys.executable,'-c',\"import sys; open(sys.argv[1],'w').write('bb')\", sys.argv[1]])"
+    r = run_script(write_script(tmp_path, code), [str(arg)])
+    assert not r.ok and r.violations == [f"기존 파일이 바뀌었어요: {arg}"]
+
+
+def test_run_temp_folder_removed_after_run(kit_tmp, tmp_path):
+    code = "import os, tempfile\nd = tempfile.gettempdir()\nopen(os.path.join(d, '남김.txt'), 'w').write('x')\nprint(d)"
+    r = run_script(write_script(tmp_path, code))
+    assert r.ok, (r.stderr, r.violations)
+    assert not Path(r.stdout.strip()).exists()
+    assert list((kit_tmp.runtime / "mcp" / "tmp").iterdir()) == []
+
+
+def test_existing_output_is_not_overwritten(kit_tmp, tmp_path):
+    f = kit_tmp.job / "결과" / "있던 출력.txt"
+    f.write_text("old", encoding="utf-8")
+    r = run_script(write_script(tmp_path, f"open(r'{f}', 'w', encoding='utf-8').write('덮어씀')"), outputs=[f])
+    assert not r.ok and f.read_text(encoding="utf-8") == "old"
+    assert r.violations == [f"P2S-GUARD 이미 있는 파일 덮어쓰기 거절: {f}"]
+
+
+def test_existing_output_changed_by_grandchild_is_reported(kit_tmp, tmp_path):
+    f = kit_tmp.job / "결과" / "있던 출력.txt"
+    f.write_text("a")
+    code = f"import subprocess,sys\nsubprocess.run([sys.executable,'-c',r\"open(r'{f}','w').write('bb')\"])"
+    r = run_script(write_script(tmp_path, code), outputs=[f])
+    assert not r.ok and r.violations == [f"기존 파일이 바뀌었어요: {f}"]
 
 
 def test_owned_dir_allows_overwrite(kit_tmp, tmp_path):
@@ -301,6 +348,7 @@ def test_missing_cwd_returns_failure(kit_tmp, tmp_path):
     r = run_script(write_script(tmp_path, "print(1)"), cwd=tmp_path / "없는 곳")
     assert not r.ok and r.code is None and "실행하지 못했어요" in r.stderr
     assert _policy_files(kit_tmp) == []
+    assert list((kit_tmp.runtime / "mcp" / "tmp").iterdir()) == []
 
 
 def test_missing_script(tmp_path):

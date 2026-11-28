@@ -7,9 +7,9 @@ C 수준 쓰기를 잡는다)다. 창을 띄우지 않고, 서버의 stdin을 �
 
 import json
 import os
+import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import uuid
@@ -139,16 +139,24 @@ def _change_message(change: guards.Change) -> str:
     return f"{what}이 바뀌었어요: {change.path}{tail}"
 
 
-def _snapshot_violations(changes: list[guards.Change], output_keys: set, owned_keys: list) -> list[str]:
-    """원본의 변화는 모두 알린다. 원본 밖은 허용 출력·맡긴 폴더 안이면 감시처럼 문제 삼지 않는다."""
+def _snapshot_violations(changes: list[guards.Change], owned_keys: list) -> list[str]:
+    """원본의 변화는 모두 알린다. 원본 밖은 맡긴 폴더 안이면 감시처럼 문제 삼지 않는다.
+    (새 출력은 실행 전 기록에 없으니 대조에 나오지 않는다. 나오는 것은 이미 있던 파일의 변화뿐이다.)"""
     messages = []
     for change in changes:
         if not change.in_original:
             key = _key(change.path)
-            if key is not None and (key in output_keys or any(key[: len(o)] == o for o in owned_keys)):
+            if key is not None and any(key[: len(o)] == o for o in owned_keys):
                 continue
         messages.append(_change_message(change))
     return messages
+
+
+def _missing(p: Path) -> bool:
+    try:
+        return not os.path.lexists(p)
+    except (OSError, ValueError):
+        return False
 
 
 # ---- 실행 ----
@@ -234,13 +242,17 @@ def run_script(script: Path, args: Sequence[str] = (), *, outputs: Sequence[Path
                cwd: Path | None = None, stdin: str | None = None) -> RunResult:
     """스크립트를 쓰기 감시를 건 하위 파이썬에서 돌린다.
 
-    outputs: 새로 만들(이미 있어도 쓸 수 있는) 출력 파일. owned_dirs: 안에서 마음대로 써도 되는 폴더
-    (mcp_dir()와 임시 폴더는 늘 포함). 원본 폴더는 어느 경우에도 쓸 수 없다."""
+    outputs: 새로 만들 출력 파일. 실행 전에 이미 있던 것은 허용 출력으로 치지 않는다(덮어쓰기를 막는다).
+    owned_dirs: 안에서 마음대로 써도 되는 폴더(mcp_dir()는 늘 포함). 하위 프로세스의 TEMP·TMP는
+    mcp_dir()/tmp/<uuid>/(이번 실행 전용, 끝나면 지운다)다. 시스템 임시 폴더에 원래 있던 파일은 덮어쓸 수 없다.
+    원본 폴더는 어느 경우에도 쓸 수 없다."""
     script = Path(os.path.abspath(script))
     args = [os.fsdecode(a) for a in args]
     base = Path(os.path.abspath(cwd)) if cwd is not None else Path.cwd()
-    output_list = _normalized(outputs, base)
-    owned_list = _normalized([*owned_dirs, paths.mcp_dir(), tempfile.gettempdir()], base)
+    run_id = uuid.uuid4().hex
+    run_tmp = paths.mcp_dir() / "tmp" / run_id
+    output_list = [(p, k) for p, k in _normalized(outputs, base) if _missing(p)]
+    owned_list = _normalized([*owned_dirs, paths.mcp_dir(), run_tmp], base)
     policy = {
         "forbidden_dirs": [str(d) for d in guards.original_dirs()],
         "outputs": [str(p) for p, _ in output_list],
@@ -249,6 +261,10 @@ def run_script(script: Path, args: Sequence[str] = (), *, outputs: Sequence[Path
     env = child_env()
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
+    for name in ("TEMP", "TMP"):
+        env[name] = str(run_tmp)
+    if "TMPDIR" in env:  # 파이썬 tempfile은 TMPDIR을 먼저 본다
+        env["TMPDIR"] = str(run_tmp)
     python_path = [str(p) for p, _ in _normalized(extra_paths, base)] + [str(script.parent)]
     if env.get("PYTHONPATH"):
         python_path.append(env["PYTHONPATH"])
@@ -258,10 +274,12 @@ def run_script(script: Path, args: Sequence[str] = (), *, outputs: Sequence[Path
     before = guards.Snapshot.take(extras)
     policy_dir = paths.mcp_dir() / "policy"
     policy_dir.mkdir(parents=True, exist_ok=True)
-    policy_path = policy_dir / f"{uuid.uuid4().hex}.json"
-    f = open(policy_path, "x", encoding="utf-8")  # 남의 정책 파일을 덮어쓰지 않는다
+    policy_path = policy_dir / f"{run_id}.json"
+    policy_written = False
+    run_tmp.mkdir(parents=True)
     try:
-        with f:
+        with open(policy_path, "x", encoding="utf-8") as f:  # 남의 정책 파일을 덮어쓰지 않는다
+            policy_written = True
             json.dump(policy, f, ensure_ascii=False)
         cmd = [sys.executable, "-X", "utf8", str(_GUARDED_RUN), str(policy_path), str(script), *args]
         try:
@@ -270,14 +288,15 @@ def run_script(script: Path, args: Sequence[str] = (), *, outputs: Sequence[Path
         except OSError as e:
             return RunResult(False, None, "", f"스크립트를 실행하지 못했어요: {e}", 0.0, False, [])
     finally:
-        try:
-            policy_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if policy_written:
+            try:
+                policy_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        shutil.rmtree(run_tmp, ignore_errors=True)  # 손자 프로세스가 쥐고 있으면 남을 수 있다(최선만 다한다)
 
     after = guards.Snapshot.take(extras)
-    violations = _snapshot_violations(
-        before.diff(after), {k for _, k in output_list}, [k for _, k in owned_list])
+    violations = _snapshot_violations(before.diff(after), [k for _, k in owned_list])
     violations += [line for line in _guard_lines(err) if line not in violations]
     ok = code == 0 and not timed_out and not violations
     return RunResult(ok, code, _trim(out), _trim(err), seconds, timed_out, violations)
