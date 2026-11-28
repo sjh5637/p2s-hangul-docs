@@ -85,3 +85,41 @@ def test_review_stats_and_skips_corrupt_lines(kit_tmp):
 def test_review_without_any_log(kit_tmp):
     r = review_improvements()
     assert r["calls"] == {} and r["pending"] == 0 and r["due"] is False and r["jobs_seen"] == 0
+
+
+# ---- 검토 보완 1: 작업 폴더 이름과 경로 줄이기 ----
+
+def _last_cells(path):
+    return [c.strip() for c in _rows(path)[-1].strip("|").split("|")]
+
+
+def test_job_name_on_disk_keeps_rest_of_text(tmp_kit_docs, kit_tmp):
+    (kit_tmp.jobs / "04_예시 평가 2학기 정리").mkdir()
+    note_improvement("t", "작업/04_예시 평가 2학기 정리 파일에서 시간 초과", "04_예시 평가 2학기 정리 폴더에서 직접 실행")
+    cells = _last_cells(tmp_kit_docs)
+    assert cells[2] == "작업/04 파일에서 시간 초과"
+    assert cells[3] == "04 폴더에서 직접 실행"
+    assert "예시 평가" not in "".join(cells) and "만들기" not in "".join(cells)
+
+
+def test_job_name_not_on_disk_uses_fallback(tmp_kit_docs):
+    note_improvement("t", "작업\\07_없는이름 에서 실패", "풂")
+    assert _last_cells(tmp_kit_docs)[2] == "작업/07 에서 실패"
+
+
+def test_absolute_paths_are_shortened_in_every_cell(tmp_kit_docs):
+    drive = r"Z:\내 드라이브\01. 업무\x.hwpx"
+    note_improvement(drive, "C:/Users/someone/a.py 에서 막힘", r"D:\자료 폴더\b.py 로 풂", script=r"C:\Users\someone\c.py")
+    cells = _last_cells(tmp_kit_docs)
+    assert cells[1] == r"<경로>\x.hwpx"
+    assert cells[2] == r"<경로>\a.py 에서 막힘"
+    assert cells[3] == r"<경로>\b.py 로 풂"
+    assert cells[4] == r"<경로>\c.py"
+    text = "".join(cells)
+    assert "someone" not in text and "내 드라이브" not in text and "자료 폴더" not in text
+
+
+def test_kit_relative_path_is_kept(tmp_kit_docs):
+    note_improvement(".runtime/mcp/spike/a.py", ".runtime/mcp/spike/a.py 를 고침", "풂", script=".runtime/mcp/spike/a.py")
+    cells = _last_cells(tmp_kit_docs)
+    assert cells[1] == cells[4] == ".runtime/mcp/spike/a.py" and cells[2] == ".runtime/mcp/spike/a.py 를 고침"

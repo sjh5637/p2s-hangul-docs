@@ -39,7 +39,26 @@ HEADER = f"""# MCP 보완 목록
 |---|---|---|---|---|---|
 """
 
-_JOB_NUM = re.compile(r"(작업[/\\]\d+)_[^/\\|]*")
+_JOB_NUM = re.compile(r"(작업[/\\])(\d+)_[^/\\|\s]*")  # 디스크에 없는 작업 폴더 이름용
+# 드라이브 글자 경로. 폴더 이름에는 공백이 있을 수 있고, 마지막 조각(파일 이름)만 남긴다
+_DRIVE_PATH = re.compile(r"[A-Za-z]:[\\/](?:[^\\/|\r\n]*[\\/])*([^\\/|\s]*)")
+_USER_DIR = re.compile(r"[\\/]Users[\\/][^\\/|\s]+")
+
+
+def _shorten_jobs(text: str) -> str:
+    """작업 폴더 이름을 번호로 줄인다. 디스크에 있는 폴더 이름은 통째로(공백 포함), 없는 것은 숫자_ 꼴만."""
+    try:
+        names = sorted((p.name for p in paths.jobs_dir().iterdir() if p.is_dir()), key=len, reverse=True)
+    except OSError:
+        names = []
+    for name in names:
+        m = re.match(r"\d+", name)
+        if not m or name == m.group(0):
+            continue
+        num = m.group(0)
+        text = re.sub(r"작업[/\\]" + re.escape(name), "작업/" + num, text)
+        text = text.replace(name, num)
+    return _JOB_NUM.sub(lambda m: "작업/" + m.group(2), text)
 _DATE_ROW = re.compile(r"^\|\s*\d{4}-\d{2}-\d{2}\s*\|")
 
 _server: FastMCP | None = None  # register가 받아 둔 서버. 등록된 도구 목록을 부를 때 보려고
@@ -51,7 +70,9 @@ def _list_path():
 
 def _clean(value: str | None) -> str:
     """표 한 칸에 들어갈 글로 바꾼다. 작업 폴더 이름은 번호만, 세로선·줄바꿈은 표를 깨지 않게."""
-    text = _JOB_NUM.sub(lambda m: m.group(1).replace("\\", "/"), str(value or ""))
+    text = _shorten_jobs(str(value or ""))
+    text = _DRIVE_PATH.sub(lambda m: "<경로>" + ("\\" + m.group(1) if m.group(1) else ""), text)
+    text = _USER_DIR.sub("<경로>", text)
     text = text.replace("|", "／").replace("\r", " ").replace("\n", " ")
     return " ".join(text.split())
 
