@@ -1,0 +1,162 @@
+"""미리보기 창의 상태 파일(state.json·state.js)과 쪽 그림을 만든다. 이 폴더는 MCP가 혼자 쓴다."""
+
+import datetime
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+
+import pymupdf
+from PIL import Image, ImageChops
+
+from . import pagefit, paths
+from .jobs import resolve_job
+from .preview_layout import assign_doc_numbers, hwpx_table_heads, page_layout
+
+KEEP = 10
+ZOOM = 1.6
+STATIC_FILES = ("index.html", "app.js")
+
+
+def preview_dir(job: str) -> Path:
+    return paths.runtime_dir() / "미리보기" / resolve_job(job).name
+
+
+def label_of(path: Path) -> str:
+    m = re.search(r"_v(\d+)", Path(path).name)
+    return f"v{m.group(1)}" if m else Path(path).stem[:20]
+
+
+def _replace(tmp: Path, dest: Path) -> None:
+    for attempt in range(10):
+        try:
+            os.replace(tmp, dest)
+            return
+        except PermissionError:  # 브라우저가 잠깐 읽는 중일 때
+            if attempt == 9:
+                raise
+            time.sleep(0.05)
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    _replace(tmp, path)
+
+
+def _write_state(out: Path, state: dict) -> None:
+    data = json.dumps(state, ensure_ascii=False)
+    _atomic_write(out / "state.json", data)
+    _atomic_write(out / "state.js", "window.__previewState = " + data + ";")
+
+
+def _read_state(out: Path) -> dict | None:
+    try:
+        return json.loads((out / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def ensure_page(job: str) -> Path:
+    """정적 화면 파일을 미리보기 폴더에 복사하고 index.html 경로를 돌려준다. 패키지에 파일이 없으면 아무것도 안 한다."""
+    out = preview_dir(job)
+    out.mkdir(parents=True, exist_ok=True)
+    src = Path(__file__).parent / "preview_static"
+    if src.is_dir():
+        for name in STATIC_FILES:
+            s, d = src / name, out / name
+            if s.is_file() and (not d.is_file() or d.read_bytes() != s.read_bytes()):
+                shutil.copyfile(s, d)
+    return out / "index.html"
+
+
+def set_status(job: str, status: str, note: str | None = None, timer: bool = False) -> None:
+    out = preview_dir(job)
+    out.mkdir(parents=True, exist_ok=True)
+    st = _read_state(out) or {"seq": 0, "pub_seq": 0, "label": None, "title": "", "time": None,
+                              "pages": [], "marks": [], "prev_label": None, "prev_count": None,
+                              "note": ""}
+    st["seq"] = st.get("seq", 0) + 1
+    st["status"] = status
+    if note is not None:
+        st["note"] = note
+    st["status_since"] = int(time.time() * 1000) if timer else None
+    _write_state(out, st)
+
+
+def _changed(prev_png: Path, new_png: Path) -> str:
+    try:
+        with Image.open(prev_png) as a0, Image.open(new_png) as b0:
+            a, b = a0.convert("L"), b0.convert("L")
+    except OSError:
+        return "changed"
+    if a.size != b.size:
+        return "changed"
+    diff = ImageChops.difference(a, b).point(lambda v: 255 if v > 40 else 0)
+    return "changed" if diff.getbbox() else ""
+
+
+def _prune(out: Path) -> None:
+    folders = sorted(p for p in out.iterdir() if p.is_dir() and re.fullmatch(r"s\d{3,}", p.name))
+    for old in folders[:-KEEP]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def publish(job: str, pdf: Path, hwpx: Path | None, label: str, title: str) -> dict:
+    out = preview_dir(job)
+    out.mkdir(parents=True, exist_ok=True)
+    ensure_page(job)
+    prev = _read_state(out)
+    pub_seq = (prev.get("pub_seq", 0) if prev else 0) + 1
+    existing = [int(p.name[1:]) for p in out.iterdir() if p.is_dir() and re.fullmatch(r"s\d{3,}", p.name)]
+    pub_seq = max([pub_seq, *[n + 1 for n in existing]])
+    vdir = out / f"s{pub_seq:03d}"
+    vdir.mkdir()
+
+    pages = []
+    with pymupdf.open(pdf) as doc:
+        for i, page in enumerate(doc, 1):
+            name = f"p{i}.png"
+            page.get_pixmap(matrix=pymupdf.Matrix(ZOOM, ZOOM)).save(vdir / name)
+            pages.append({"no": i, "src": f"{vdir.name}/{name}", "room_mm": None, **page_layout(page)})
+
+    heads = []
+    if hwpx is not None:
+        try:
+            heads = hwpx_table_heads(hwpx)
+        except Exception:
+            heads = []
+        rooms = pagefit.room_by_page(pdf, hwpx)
+        for p, r in zip(pages, rooms):
+            p["room_mm"] = r
+    assign_doc_numbers(pages, heads)
+
+    prev_pages = prev["pages"] if prev else []
+    marks = []
+    for i, p in enumerate(pages):
+        if not prev:
+            marks.append("")
+        elif i >= len(prev_pages):
+            marks.append("new")
+        else:
+            marks.append(_changed(out / prev_pages[i]["src"], out / p["src"]))
+
+    state = {
+        "seq": (prev.get("seq", 0) if prev else 0) + 1,
+        "pub_seq": pub_seq,
+        "label": label,
+        "title": title,
+        "time": datetime.datetime.now().strftime("%H:%M:%S"),
+        "status": prev.get("status", "") if prev else "",
+        "note": prev.get("note", "") if prev else "",
+        "status_since": prev.get("status_since") if prev else None,
+        "pages": pages,
+        "marks": marks,
+        "prev_label": prev.get("label") if prev else None,
+        "prev_count": len(prev_pages) if prev else None,
+    }
+    _write_state(out, state)
+    _prune(out)
+    return state
