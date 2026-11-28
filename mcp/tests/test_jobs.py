@@ -131,3 +131,49 @@ def test_open_for_user_plain_and_missing(kit_tmp, monkeypatch):
 def test_registered(kit_tmp):
     assert {"job_list", "job_new", "job_files", "next_version_path", "read_handoff",
             "open_for_user"} <= tool_names(build_server())
+
+
+def test_job_new_stale_scan_does_not_merge(kit_tmp, monkeypatch):
+    from p2s_mcp import jobs as jobs_mod
+    (kit_tmp.job / "원본" / "남의.txt").write_bytes(b"x")
+    monkeypatch.setattr(jobs_mod, "_job_dirs", lambda: [])  # 오래된 목록: 01이 없다고 본다
+    r = job_new("시험 작업·가")
+    assert Path(r["path"]).name == "02_시험 작업·가"
+    assert not (Path(r["path"]) / "원본" / "남의.txt").exists()
+
+
+def test_job_new_existing_same_number_folder(kit_tmp):
+    from p2s_mcp import jobs as jobs_mod
+    (kit_tmp.jobs / "02_새 일").mkdir()
+    real = jobs_mod._job_dirs
+    seen = []
+    # 첫 훑기에서는 02가 아직 없던 것처럼 보이게 한다
+    monkeypatch_dirs = lambda: seen.append(1) or [d for d in real() if not d.name.startswith("02")]
+    jobs_mod._job_dirs = monkeypatch_dirs
+    try:
+        r = job_new("새 일")
+    finally:
+        jobs_mod._job_dirs = real
+    assert Path(r["path"]).name == "03_새 일"
+
+
+def test_open_for_user_refuses_executables(kit_tmp, monkeypatch):
+    opened = []
+    monkeypatch.setattr(os, "startfile", opened.append, raising=False)
+    for name in ("x.bat", "y.lnk", "z.exe", "w.ps1"):
+        f = kit_tmp.job / "결과" / name
+        f.write_bytes(b"x")
+        r = open_for_user(str(f))
+        assert not r["ok"] and "열 수 없어요" in r["summary"]
+    assert opened == []
+
+
+def test_open_copy_never_overwrites(kit_tmp, monkeypatch):
+    monkeypatch.setattr(os, "startfile", lambda p: None, raising=False)
+    f = kit_tmp.job / "결과" / "가·나_v1.hwpx"
+    f.write_bytes(b"x")
+    pre = paths.mcp_dir() / "open"
+    pre.mkdir()
+    (pre / "01_v1.hwpx").write_bytes(b"keep")
+    open_for_user(str(f))
+    assert (pre / "01_v1.hwpx").read_bytes() == b"keep" and (pre / "01_v1_2.hwpx").read_bytes() == b"x"

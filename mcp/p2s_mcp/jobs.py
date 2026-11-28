@@ -11,7 +11,12 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 
 from . import guards, paths
+from .guards import GuardError
 from .results import logged
+
+# os.startfile이 실행해 버리는 종류(.exe .bat .lnk 등)는 막고, 문서·그림만 연다
+OPENABLE = {".hwpx", ".hwp", ".pdf", ".md", ".txt", ".docx", ".xlsx", ".pptx",
+            ".png", ".jpg", ".jpeg", ".gif", ".html", ".htm"}
 
 SUBDIRS = ("원본", "결과", "참고")
 HANDOFF = "HANDOFF.md"
@@ -77,8 +82,18 @@ def job_new(name: str) -> dict:
     clean = _clean_name(name)
     if not clean:
         return {"ok": False, "summary": f"작업 이름으로 쓸 글자가 없어요: '{name}'"}
+    paths.jobs_dir().mkdir(parents=True, exist_ok=True)
     numbers = [n for n in (_number(d.name) for d in _job_dirs()) if n is not None]
-    job = paths.jobs_dir() / f"{max(numbers, default=0) + 1:02d}_{clean}"
+    number = max(numbers, default=0) + 1
+    for _ in range(50):  # 동시에 만들어 같은 번호를 잡으면 다음 번호로
+        job = paths.jobs_dir() / f"{number:02d}_{clean}"
+        try:
+            job.mkdir(exist_ok=False)
+            break
+        except FileExistsError:
+            number += 1
+    else:
+        raise ValueError("작업 번호를 잡지 못했어요. 잠시 뒤 다시 해 주세요")
     for sub in SUBDIRS:
         (job / sub).mkdir(parents=True, exist_ok=True)
     return {"ok": True, "summary": f"작업 폴더를 만들었어요: {job.name}", "name": job.name, "path": str(job)}
@@ -162,12 +177,17 @@ def _open_copy(src: Path) -> Path:
     d = paths.mcp_dir() / "open"
     d.mkdir(parents=True, exist_ok=True)
     suffix = src.suffix
-    dest, n = d / f"{base}{suffix}", 1
-    while dest.exists():
-        n += 1
-        dest = d / f"{base}_{n}{suffix}"
-    shutil.copyfile(src, dest)
-    return dest
+    n = 1
+    while True:
+        dest = d / (f"{base}{suffix}" if n == 1 else f"{base}_{n}{suffix}")
+        try:
+            out = open(dest, "xb")  # 있으면 덮어쓰지 않고 다음 번호로
+        except FileExistsError:
+            n += 1
+            continue
+        with out, open(src, "rb") as f:
+            shutil.copyfileobj(f, out)
+        return dest
 
 
 @logged("open_for_user")
@@ -176,6 +196,8 @@ def open_for_user(path: str) -> dict:
     src = paths.strip_extended(path)
     if not src.is_file():
         raise FileNotFoundError(f"파일이 없어요: {path}")
+    if src.suffix.lower() not in OPENABLE:
+        raise GuardError(f"이 종류의 파일은 열 수 없어요: {src.name}")
     if "·" in src.name:
         target = _open_copy(src)
         note = f"사본을 열었어요. 거기서 고치면 사본에 저장돼요: {target}"
