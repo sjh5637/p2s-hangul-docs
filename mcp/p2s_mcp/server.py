@@ -7,10 +7,11 @@
 
 from mcp.server.fastmcp import FastMCP
 
-from . import tools_verify
+from . import jobs, tools_verify
 
 
 def build_server() -> FastMCP:
     server = FastMCP("p2s-hangul")
+    jobs.register(server)
     tools_verify.register(server)
     return server

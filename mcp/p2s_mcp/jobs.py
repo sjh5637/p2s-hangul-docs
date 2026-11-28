@@ -1,0 +1,191 @@
+"""작업 폴더 도구(묶음 core): 작업/NN_이름/{원본,결과,참고} + HANDOFF.md."""
+
+import datetime
+import inspect
+import os
+import re
+import shutil
+import unicodedata
+from pathlib import Path
+
+from mcp.server.fastmcp import FastMCP
+
+from . import guards, paths
+from .results import logged
+
+SUBDIRS = ("원본", "결과", "참고")
+HANDOFF = "HANDOFF.md"
+_FORBIDDEN = re.compile(r'[\\/:*?"<>|]')  # tools/new-job.ps1과 같은 규칙
+
+
+def _clean_name(name: str) -> str:
+    """new-job.ps1과 같다: 금지 글자를 빼고, 공백을 하나로, 앞뒤 공백과 끝의 점을 뺀다."""
+    return re.sub(r"\s+", " ", _FORBIDDEN.sub("", name)).strip().rstrip(".")
+
+
+def _job_dirs() -> list[Path]:
+    try:
+        return sorted(d for d in paths.jobs_dir().iterdir() if d.is_dir())
+    except OSError:
+        return []
+
+
+def _number(name: str) -> int | None:
+    m = re.match(r"^(\d+)_", name)
+    return int(m.group(1)) if m else None
+
+
+def resolve_job(job: str) -> Path:
+    """"5", "05", 폴더 이름 전체, 작업 폴더 안의 절대 경로를 받아 작업 폴더를 돌려준다."""
+    dirs = _job_dirs()
+    names = ", ".join(d.name for d in dirs) or "(아직 없어요)"
+    text = str(job).strip()
+    found: list[Path] = []
+    if text.isdigit():
+        found = [d for d in dirs if _number(d.name) == int(text)]
+    elif os.path.isabs(text):
+        rel = paths.relative_parts(text, paths.jobs_dir())
+        if rel:
+            found = [d for d in dirs if paths.norm_part(d.name) == rel[0]]
+    else:
+        want = unicodedata.normalize("NFC", text)
+        found = [d for d in dirs if unicodedata.normalize("NFC", d.name) == want]
+    if len(found) == 1:
+        return found[0]
+    why = "여러 작업이 걸려요" if found else "그 작업을 찾지 못했어요"
+    raise FileNotFoundError(f"{why}: '{job}'. 작업 목록: {names}")
+
+
+def _head(path: Path, lines: int = 5) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return "".join(f.readline() for _ in range(lines)).rstrip("\n")
+    except OSError:
+        return ""
+
+
+@logged("job_list")
+def job_list() -> dict:
+    """작업 폴더 목록과 각 작업의 인계 메모(HANDOFF.md) 첫 5줄을 보여 줘요."""
+    jobs = [{"name": d.name, "path": str(d), "handoff_head": _head(d / HANDOFF)} for d in _job_dirs()]
+    return {"ok": True, "summary": f"작업이 {len(jobs)}개 있어요", "jobs": jobs}
+
+
+@logged("job_new")
+def job_new(name: str) -> dict:
+    """사용자가 새 작업을 만들어 달라고 할 때 작업 폴더를 만들어요. 번호는 기존 최대 번호에 1을 더하고 원본/결과/참고 폴더를 함께 만들어요."""
+    clean = _clean_name(name)
+    if not clean:
+        return {"ok": False, "summary": f"작업 이름으로 쓸 글자가 없어요: '{name}'"}
+    numbers = [n for n in (_number(d.name) for d in _job_dirs()) if n is not None]
+    job = paths.jobs_dir() / f"{max(numbers, default=0) + 1:02d}_{clean}"
+    for sub in SUBDIRS:
+        (job / sub).mkdir(parents=True, exist_ok=True)
+    return {"ok": True, "summary": f"작업 폴더를 만들었어요: {job.name}", "name": job.name, "path": str(job)}
+
+
+def _mtime_text(ns: int) -> str:
+    return datetime.datetime.fromtimestamp(ns / 1e9).strftime("%Y-%m-%d %H:%M:%S")
+
+
+@logged("job_files")
+def job_files(job: str) -> dict:
+    """작업의 원본/결과/참고 파일을 크기·수정시각·SHA256 앞 12자리와 함께 새로 고친 순서로 보여 줘요. 사용자가 중간에 고쳤는지 볼 때 써요."""
+    jd = resolve_job(job)
+    out: dict = {"ok": True, "job": jd.name, "summary": ""}
+    total = 0
+    for sub in SUBDIRS:
+        rows = []
+        d = jd / sub
+        if d.is_dir():
+            for p in d.iterdir():
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                if not p.is_file():
+                    continue
+                sha = guards.cached_sha256(p)
+                rows.append((st.st_mtime_ns, {"name": p.name, "size": st.st_size,
+                                              "mtime": _mtime_text(st.st_mtime_ns),
+                                              "sha12": sha[:12] if sha else None}))
+        rows.sort(key=lambda r: r[0], reverse=True)
+        out[sub] = [r[1] for r in rows]
+        total += len(rows)
+    out["summary"] = f"{jd.name}: 파일 {total}개"
+    return out
+
+
+@logged("next_version_path")
+def next_version_path(job: str, title: str, ext: str = "hwpx", date: str | None = None) -> dict:
+    """결과 폴더에 새로 저장할 파일 이름(YYYYMMDD_제목_vN.확장자)을 정해 줘요. 기존 파일 중 가장 큰 N에 1을 더해서 덮어쓰지 않아요."""
+    jd = resolve_job(job)
+    clean = _clean_name(title)
+    if not clean:
+        raise ValueError(f"제목으로 쓸 글자가 없어요: '{title}'")
+    ext = ext.strip().lstrip(".")
+    if not ext or _FORBIDDEN.search(ext) or "." in ext:
+        raise ValueError(f"확장자가 올바르지 않아요: '{ext}'")
+    date = date or datetime.date.today().strftime("%Y%m%d")
+    if not re.fullmatch(r"\d{8}", date):
+        raise ValueError(f"날짜는 YYYYMMDD 여덟 자리로 써 주세요: '{date}'")
+    pattern = re.compile(rf"^\d{{8}}_{re.escape(clean)}_v(\d+)", re.IGNORECASE)
+    best = 0
+    results = jd / "결과"
+    if results.is_dir():
+        for p in results.iterdir():
+            m = pattern.match(p.stem)
+            if m:
+                best = max(best, int(m.group(1)))
+    version = best + 1
+    path = guards.check_output(results / f"{date}_{clean}_v{version}.{ext}")
+    return {"ok": True, "path": str(path), "version": version,
+            "summary": f"새 파일 이름은 {path.name} 이에요"}
+
+
+@logged("read_handoff")
+def read_handoff(job: str) -> dict:
+    """작업의 인계 메모(HANDOFF.md)를 읽어 줘요. 작업을 이어서 할 때 먼저 봐요."""
+    f = resolve_job(job) / HANDOFF
+    if not f.is_file():
+        return {"ok": False, "summary": "인계 메모(HANDOFF.md)가 아직 없어요"}
+    return {"ok": True, "summary": f"{f.parent.name}의 인계 메모예요", "text": f.read_text(encoding="utf-8", errors="replace")}
+
+
+def _open_copy(src: Path) -> Path:
+    """이름에 ·가 든 파일은 사본을 열어요(한글이 이 글자가 든 이름을 못 열 수 있어서)."""
+    job = paths.job_of(src)
+    num = _number(job) if job else None
+    m = re.search(r"_v(\d+)(?:_|$)", src.stem)
+    base = f"{num:02d}" if num is not None else "misc"
+    base += f"_v{m.group(1)}" if m else "_doc"
+    d = paths.mcp_dir() / "open"
+    d.mkdir(parents=True, exist_ok=True)
+    suffix = src.suffix
+    dest, n = d / f"{base}{suffix}", 1
+    while dest.exists():
+        n += 1
+        dest = d / f"{base}_{n}{suffix}"
+    shutil.copyfile(src, dest)
+    return dest
+
+
+@logged("open_for_user")
+def open_for_user(path: str) -> dict:
+    """사용자가 열어 달라고 할 때만 파일을 사용자 화면에서 열어요. 이름에 가운뎃점(·)이 있으면 사본을 열어요."""
+    src = paths.strip_extended(path)
+    if not src.is_file():
+        raise FileNotFoundError(f"파일이 없어요: {path}")
+    if "·" in src.name:
+        target = _open_copy(src)
+        note = f"사본을 열었어요. 거기서 고치면 사본에 저장돼요: {target}"
+    else:
+        target, note = src, f"열었어요: {src.name}"
+    os.startfile(str(target))
+    return {"ok": True, "summary": note, "opened": str(target)}
+
+
+def register(mcp: FastMCP) -> None:
+    """작업 폴더 도구를 단다(묶음 core)."""
+    for fn in (job_list, job_new, job_files, next_version_path, read_handoff, open_for_user):
+        mcp.add_tool(fn, description=inspect.cleandoc(fn.__doc__))

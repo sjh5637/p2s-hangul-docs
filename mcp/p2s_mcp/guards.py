@@ -147,6 +147,22 @@ def _entry(path: Path, cached: dict | None = None) -> _Entry | None:
     return _Entry(path, st.st_size, st.st_mtime_ns, sha)
 
 
+def cached_sha256(path: str | Path) -> str | None:
+    """SHA256. 해시 캐시에 크기·수정시각이 같은 기록이 있으면 파일을 다시 읽지 않고, 없으면 구해서 캐시에 더한다.
+    파일이 아니거나 읽지 못하면 None."""
+    p = Path(path)
+    ckey = "/".join(_key(p))
+    cache = _load_cache()
+    entry = _entry(p, cache.get(ckey))
+    if entry is None or entry.sha is None:
+        return None
+    record = {"size": entry.size, "mtime_ns": entry.mtime_ns, "sha256": entry.sha}
+    if cache.get(ckey) != record:
+        cache[ckey] = record
+        _save_cache(cache)
+    return entry.sha
+
+
 class Snapshot:
     """jobs_dir() 아래 모든 파일과 extra 파일의 크기·수정시각·SHA256 기록."""
 
