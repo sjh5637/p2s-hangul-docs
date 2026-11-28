@@ -1,5 +1,7 @@
 import json
 import time
+
+import pytest
 from pathlib import Path
 
 from conftest import edited_copy_of
@@ -69,3 +71,30 @@ def test_label_of():
     assert label_of(Path("20261128_계획서_v13.hwpx")) == "v13"
     long = "가나다라마바사아자차" * 3
     assert label_of(Path(long + ".hwpx")) == long[:20]
+
+
+def test_publish_with_corrupt_hwpx_falls_back_to_no_room(kit_tmp, sample_pdf, tmp_path):
+    bad = tmp_path / "bad.hwpx"
+    bad.write_bytes(b"not a zip")
+    st = publish("01", sample_pdf, bad, "v1", "시험")
+    assert [p["room_mm"] for p in st["pages"]] == [None, None]
+    assert (preview_dir("01") / "s001" / "p1.png").is_file()
+
+
+def test_first_publish_after_status_only(kit_tmp, sample_pdf):
+    set_status("01", "한글로 여는 중", "메모")
+    st = publish("01", sample_pdf, None, "v1", "시험")
+    assert st["marks"] == ["", ""] and st["prev_label"] is None and st["prev_count"] is None
+    assert st["status"] == "한글로 여는 중" and st["note"] == "메모" and st["pub_seq"] == 1
+
+
+def test_failed_publish_leaves_no_folder_and_state_untouched(kit_tmp, sample_pdf, tmp_path):
+    publish("01", sample_pdf, None, "v1", "시험")
+    before = (preview_dir("01") / "state.json").read_bytes()
+    bad = tmp_path / "bad.pdf"
+    bad.write_bytes(b"not a pdf")
+    with pytest.raises(Exception):
+        publish("01", bad, None, "v2", "시험")
+    names = sorted(p.name for p in preview_dir("01").iterdir() if p.is_dir())
+    assert names == ["s001"]
+    assert (preview_dir("01") / "state.json").read_bytes() == before

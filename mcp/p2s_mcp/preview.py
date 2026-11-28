@@ -107,8 +107,22 @@ def _prune(out: Path) -> None:
 def publish(job: str, pdf: Path, hwpx: Path | None, label: str, title: str) -> dict:
     out = preview_dir(job)
     out.mkdir(parents=True, exist_ok=True)
+    before = {p.name for p in out.iterdir() if p.is_dir()}
+    try:
+        return _publish(job, out, pdf, hwpx, label, title)
+    except BaseException:
+        for p in out.iterdir():  # 실패한 판이 남긴 쪽 그림 폴더는 지운다
+            if p.is_dir() and p.name not in before:
+                shutil.rmtree(p, ignore_errors=True)
+        raise
+
+
+def _publish(job: str, out: Path, pdf: Path, hwpx: Path | None, label: str, title: str) -> dict:
     ensure_page(job)
     prev = _read_state(out)
+    if prev and not prev.get("pub_seq"):
+        prev = None  # 지금 하는 일만 적어 둔 상태. 아직 올린 판이 아니다
+    status_prev = _read_state(out)
     pub_seq = (prev.get("pub_seq", 0) if prev else 0) + 1
     existing = [int(p.name[1:]) for p in out.iterdir() if p.is_dir() and re.fullmatch(r"s\d{3,}", p.name)]
     pub_seq = max([pub_seq, *[n + 1 for n in existing]])
@@ -128,7 +142,10 @@ def publish(job: str, pdf: Path, hwpx: Path | None, label: str, title: str) -> d
             heads = hwpx_table_heads(hwpx)
         except Exception:
             heads = []
-        rooms = pagefit.room_by_page(pdf, hwpx)
+        try:
+            rooms = pagefit.room_by_page(pdf, hwpx)
+        except Exception:
+            rooms = []
         for p, r in zip(pages, rooms):
             p["room_mm"] = r
     assign_doc_numbers(pages, heads)
@@ -144,14 +161,14 @@ def publish(job: str, pdf: Path, hwpx: Path | None, label: str, title: str) -> d
             marks.append(_changed(out / prev_pages[i]["src"], out / p["src"]))
 
     state = {
-        "seq": (prev.get("seq", 0) if prev else 0) + 1,
+        "seq": (status_prev.get("seq", 0) if status_prev else 0) + 1,
         "pub_seq": pub_seq,
         "label": label,
         "title": title,
         "time": datetime.datetime.now().strftime("%H:%M:%S"),
-        "status": prev.get("status", "") if prev else "",
-        "note": prev.get("note", "") if prev else "",
-        "status_since": prev.get("status_since") if prev else None,
+        "status": status_prev.get("status", "") if status_prev else "",
+        "note": status_prev.get("note", "") if status_prev else "",
+        "status_since": status_prev.get("status_since") if status_prev else None,
         "pages": pages,
         "marks": marks,
         "prev_label": prev.get("label") if prev else None,
