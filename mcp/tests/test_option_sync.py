@@ -13,7 +13,8 @@ from conftest import VENV_PYTHON
 
 HELP_FLAGS = {"-h", "--help"}
 OPTION_LITERAL = re.compile(r"""["'](-{1,2}[a-zA-Z][\w-]*)["']""")
-OPTION_LINE = re.compile(r"^\s+(-\S.*?)(?:\s{2,}|$)")
+# argparse는 옵션 줄을 2칸 들여 쓴다. 설명이 줄바꿈된 줄(깊게 들여 쓴 줄)은 옵션으로 보지 않는다.
+OPTION_LINE = re.compile(r"^ {1,4}(-\S.*?)(?:\s{2,}|$)")
 SECTION = re.compile(r"^(options|optional arguments):\s*$", re.IGNORECASE)
 
 
@@ -35,9 +36,14 @@ def _argparse_groups(script) -> list[set[str]]:
         [str(VENV_PYTHON), "-X", "utf8", str(script), "--help"],
         cwd=script.parent, capture_output=True, text=True, encoding="utf-8", timeout=60,
     )
+    assert run.returncode == 0, f"스크립트 {script.name}의 --help가 실패했어요(종료 코드 {run.returncode}):\n{run.stderr}"
+    return parse_help(run.stdout)
+
+
+def parse_help(help_text: str) -> list[set[str]]:
     groups: list[set[str]] = []
     in_section = False
-    for line in run.stdout.splitlines():
+    for line in help_text.splitlines():
         if SECTION.match(line):
             in_section = True
             continue
@@ -95,3 +101,17 @@ def test_script_options_match(rel):
         problems.append(_advice(name, "없어졌어", option))
 
     assert not problems, "\n".join(problems)
+
+
+def test_parse_help_ignores_wrapped_description_lines():
+    canned = (
+        "usage: x [-h]\n"
+        "\n"
+        "options:\n"
+        "  -h, --help            show this help message and exit\n"
+        "  --allow-empty-fill    빈 칸 허용. 값이 크면\n"
+        "                        --allow-empty-fill 시 빈 칸에 글이 들어가요\n"
+        "  -o OUT, --output OUT  출력 파일\n"
+        "                        -x 같은 말로 시작하는 설명\n"
+    )
+    assert parse_help(canned) == [{"-h", "--help"}, {"--allow-empty-fill"}, {"-o", "--output"}]
