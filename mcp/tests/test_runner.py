@@ -295,6 +295,23 @@ def test_new_file_in_original_during_run_is_notice(kit_tmp, tmp_path):
     assert r.notices == [f"{runner.NOTICE}: {target} (원본 폴더에 새로 생겼어요)"]
 
 
+def test_existing_original_file_changed_during_run_is_violation(kit_tmp, tmp_path):
+    """원본 폴더에 있던 파일이 실행하는 동안 바뀌거나 지워지면 넘긴 파일이 아니어도 실패다.
+    원본은 아무도 고치지 않으므로 사용자 저장으로 보지 않는다(새 파일만 알림)."""
+    changed = kit_tmp.job / "원본" / "양식.hwpx"
+    removed = kit_tmp.job / "원본" / "지난해.hwpx"
+    changed.write_bytes(b"a")
+    removed.write_bytes(b"a")
+    code = ("import subprocess,sys\n"
+            f"subprocess.run([sys.executable,'-c',r\"open(r'{changed}','w').write('bb')\"])\n"
+            f"subprocess.run([sys.executable,'-c',r\"import os; os.remove(r'{removed}')\"])\n")
+    r = run_script(write_script(tmp_path, code))
+    assert changed.read_text() == "bb" and not removed.exists()
+    assert not r.ok and r.notices == []
+    assert sorted(r.violations) == sorted([f"원본 파일이 바뀌었어요: {changed}",
+                                           f"원본 파일이 바뀌었어요: {removed} (지워졌어요)"])
+
+
 def test_unrelated_existing_file_change_is_notice(kit_tmp, tmp_path):
     f = kit_tmp.job / "결과" / "a.txt"
     f.write_text("a")

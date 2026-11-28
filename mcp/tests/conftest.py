@@ -35,16 +35,30 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(pytest.mark.skip(reason=f"{env}=1일 때만 돌아요"))
 
 
+def _point_kit_dirs(mp: pytest.MonkeyPatch, base: Path) -> Path:
+    for env, name in (("P2S_JOBS_DIR", "작업"), ("P2S_RUNTIME_DIR", ".runtime"), ("P2S_DOCS_DIR", "docs")):
+        (base / name).mkdir()
+        mp.setenv(env, str(base / name))
+    return base
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolated_session(tmp_path_factory):
+    """모듈·세션 범위 픽스처는 아래 함수 범위 격리보다 먼저 만들어진다. 그때도 진짜 작업/·.runtime/·docs/와
+    서버를 켤 때 도는 정리 스레드에 닿지 않게 세션 전체에 먼저 걸어 둔다(함수 범위 격리가 시험마다 다시 바꾼다)."""
+    from p2s_mcp import server
+    with pytest.MonkeyPatch.context() as mp:
+        _point_kit_dirs(mp, tmp_path_factory.mktemp("session_kit_dirs"))
+        mp.setattr(server, "start_housekeeping", lambda: None)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def isolated_kit_dirs(tmp_path_factory, monkeypatch):
     """모든 시험이 진짜 작업/·.runtime/·docs/ 대신 시험마다 새 임시 폴더를 쓴다. 도구를 부르면 사용 기록
     (usage.jsonl)과 해시 캐시가 쌓이고 실행 전후 대조가 작업 폴더 전체를 읽기 때문이다.
     kit_tmp를 쓰는 시험은 kit_tmp가 이 값을 다시 바꾼다(자동 픽스처가 먼저 돈다)."""
-    base = tmp_path_factory.mktemp("kit_dirs")
-    for env, name in (("P2S_JOBS_DIR", "작업"), ("P2S_RUNTIME_DIR", ".runtime"), ("P2S_DOCS_DIR", "docs")):
-        (base / name).mkdir()
-        monkeypatch.setenv(env, str(base / name))
-    return base
+    return _point_kit_dirs(monkeypatch, tmp_path_factory.mktemp("kit_dirs"))
 
 
 @pytest.fixture(autouse=True)

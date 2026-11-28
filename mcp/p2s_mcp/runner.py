@@ -2,8 +2,9 @@
 
 스크립트는 .venv 파이썬 하위 프로세스에서 `_guarded_run.py`를 거쳐 돈다. 첫째 겹은 그 안의 쓰기 감시
 (원본/ 쓰기와 있던 파일 덮어쓰기를 막는다), 둘째 겹은 실행 전후 대조(감시가 못 보는 손자 프로세스·
-C 수준 쓰기를 잡는다)다. 대조에서 이번 실행에 넘긴 파일이 바뀌었으면 실패(violations)로, 그 밖의 파일이
-바뀌었으면 알림(notices)으로 돌려준다. 사용자가 그동안 한글로 저장했을 수 있기 때문이다.
+C 수준 쓰기를 잡는다)다. 대조에서 이번 실행에 넘긴 파일이나 원본 폴더에 있던 파일이 바뀌었으면
+실패(violations)로, 그 밖의 파일이 바뀌었거나 원본 폴더에 새 파일이 생겼으면 알림(notices)으로 돌려준다.
+사용자가 그동안 한글로 저장하거나 원본을 넣었을 수 있기 때문이다.
 창을 띄우지 않고, 서버의 stdin을 물려주지 않으며, 서버 stdout에는 아무것도 쓰지 않는다.
 """
 
@@ -176,6 +177,7 @@ def _sort_changes(changes: list[guards.Change], owned_keys: list, own_keys: set)
     """실행 전후 대조에서 나온 변화를 (위반, 알림)으로 나눈다.
     - 원본 밖이고 맡긴 폴더 안: 감시처럼 문제 삼지 않는다.
     - 이번 실행에 넘긴 파일(인자로 준 파일, 출력으로 정한 파일): 위반. 실행이 그 파일을 바꾼 것으로 본다.
+    - 원본 폴더에 있던 파일이 바뀌거나 지워짐: 위반. 원본은 아무도 고치지 않으므로 사용자 저장으로 보지 않는다.
     - 그 밖(다른 작업 파일, 원본 폴더에 새로 넣은 파일 등): 알림. 실행하는 동안 사용자가 한글로 저장하거나
       원본을 넣었을 수 있어 실패로 보지 않는다.
     (새 출력은 실행 전 기록에 없으니 대조에 나오지 않는다. 나오는 것은 이미 있던 파일의 변화와 원본 폴더의 새 파일이다.)"""
@@ -184,7 +186,7 @@ def _sort_changes(changes: list[guards.Change], owned_keys: list, own_keys: set)
         key = _key(change.path)
         if not change.in_original and key is not None and any(key[: len(o)] == o for o in owned_keys):
             continue
-        if key is not None and key in own_keys:
+        if (key is not None and key in own_keys) or (change.in_original and change.kind != "added"):
             violations.append(_change_message(change))
         else:
             notices.append(_notice_message(change))
