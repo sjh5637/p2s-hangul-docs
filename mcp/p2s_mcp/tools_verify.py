@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 
+import pymupdf
 from mcp.server.fastmcp import FastMCP, Image
 from pydantic import Field
 
@@ -49,6 +50,7 @@ UNCHECKED = "미확인"
 TODO = "바뀐 쪽 그림(pngs)은 직접 열어 보세요"
 STEP_NAMES = {"hangul": "한글로 열기", "render": "쪽 그림", "check_pdf": "글자 검사", "text_diff": "글 대조"}
 HWPX_ONLY = "한글로 여는 검사는 .hwpx만 받아요. .hwp는 먼저 hangul_convert로 .hwpx 복사본을 만들어 주세요"
+TRIMMED_NOTE = "내용이 길어서 일부만 보여요. 전체는 full_output 파일에 있어요"
 _CLEANUP = Path(__file__).with_name("_module_cleanup.py")
 _PNG_NAME = re.compile(r"p\d+\.png", re.IGNORECASE)
 _RENDER_LINE = re.compile(r"page (\d+): content ends at ([\d.]+)% of page height")
@@ -106,22 +108,48 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _note_full(run: runner.RunResult, summary: str, extra: dict) -> str:
+    """결과에 보여 주는 출력이 길어 잘렸으면 전체 출력 파일(full_output)을 extra에 넣고 summary에 알린다."""
+    if run.stdout_file:
+        extra["full_output"] = run.stdout_file
+        return f"{summary}. {TRIMMED_NOTE}"
+    return summary
+
+
+def _page_count(pdf: Path) -> int | None:
+    try:
+        with pymupdf.open(pdf) as doc:
+            return doc.page_count
+    except Exception:  # noqa: BLE001  PDF를 못 읽으면 쪽수 없음으로 알린다
+        return None
+
+
+def _call_hook(hook, *args) -> str | None:
+    """미리보기 훅을 부른다. 미리보기가 안 돼도 검증 결과는 돌려주므로, 실패하면 경고 문구만 돌려준다."""
+    try:
+        hook(*args)
+    except Exception as e:  # noqa: BLE001
+        return f"미리보기를 바꾸지 못했어요: {e}"
+    return None
+
+
 # ---- 정적 검사 ----
 
 def _doctor(src: Path) -> dict:
     run = _run(DOCTOR, [src, "--json"], timeout=DOCTOR_TIMEOUT)
-    data = _json(run.stdout)
+    data = _json(runner.full_stdout(run))
     items = data.get("items") if isinstance(data, dict) else None
     errors = data.get("errors") if isinstance(data, dict) else None
+    extra = {"findings": items, "errors": errors}
     if items is None:
-        summary = "정적 검사 결과를 읽지 못했어요"
+        summary = _note_full(run, "정적 검사 결과를 읽지 못했어요", extra)
     elif errors:
         codes = ", ".join(i.get("code", "?") for i in items if i.get("level") == "ERROR")
         summary = f"정적 검사 ERROR {errors}종({codes}). 한글로 열기 전에 고쳐야 해요"
     else:
         summary = "정적 검사 OK" + (f"(경고 {len(items)}종)" if items else "")
     shown = replace(run, stdout="") if items is not None else run  # 결과는 findings에 담았다
-    return from_run(shown, summary, findings=items, errors=errors)
+    return from_run(shown, summary, **extra)
 
 
 # ---- 한글로 열기·바꾸기 ----
@@ -215,24 +243,34 @@ def _hangul(mode: str, src: Path) -> dict:
     paths.script(HWP)  # 스크립트가 없으면 훅을 부르기 전에 알린다
     job = paths.job_of(src)
     hooks = mode == "verify" and job is not None
-    with hangul_lock():
-        workdir = _workdir(src, "vr" if mode == "verify" else "cv")
-        workdir.parent.mkdir(parents=True, exist_ok=True)
-        digest = _sha256(src)
-        if hooks:
-            on_verify_start(job, src)
-        # 작업 폴더는 hwp.py가 스스로 만든다(이미 있으면 거절한다). 맡기는 곳은 그 폴더 안뿐이다.
-        run = _run(HWP, [mode, src, workdir], owned_dirs=[workdir], timeout=HANGUL_TIMEOUT)
-        data = _json(run.stdout)
-        data = data if isinstance(data, dict) else {}
-        cleanup = None
-        if run.timed_out or data.get("module_registered_after") is True:
-            cleanup = _cleanup_module()
-        result = _hangul_result(mode, run, data, workdir, cleanup)
-        if mode == "verify" and result["ok"]:
-            _index_add(digest, workdir, result["pages"])
-    if hooks:
-        on_verify_done(job, src, result)
+    started = False
+    notes: list[str] = []
+    result: dict = {"ok": False, "summary": "한글 확인을 마치지 못했어요"}  # 아래가 예외로 끊길 때 훅에 넘길 값
+    try:
+        with hangul_lock():
+            workdir = _workdir(src, "vr" if mode == "verify" else "cv")
+            workdir.parent.mkdir(parents=True, exist_ok=True)
+            digest = _sha256(src)
+            if hooks:
+                started = True  # 시작 훅이 중간에 실패해도 끝 훅은 부른다
+                notes.append(_call_hook(on_verify_start, job, src))
+            # 작업 폴더는 hwp.py가 스스로 만든다(이미 있으면 거절한다). 맡기는 곳은 그 폴더 안뿐이다.
+            run = _run(HWP, [mode, src, workdir], owned_dirs=[workdir], timeout=HANGUL_TIMEOUT)
+            data = _json(runner.full_stdout(run))
+            data = data if isinstance(data, dict) else {}
+            cleanup = None
+            if run.timed_out or data.get("module_registered_after") is True:
+                cleanup = _cleanup_module()
+            result = _hangul_result(mode, run, data, workdir, cleanup)
+            if mode == "verify" and result["ok"]:
+                try:  # 쪽수 기록은 덤이다. 기록을 못 해도 성공한 확인 결과는 그대로 돌려준다
+                    _index_add(digest, workdir, result["pages"])
+                except OSError as e:
+                    notes.append(f"쪽수 기록(verify_index.jsonl)에 남기지 못했어요: {e}")
+    finally:
+        if started:  # 시작 훅을 불렀으면 성공·실패·예외 어느 경우에도 끝 훅을 부른다
+            notes.append(_call_hook(on_verify_done, job, src, result))
+    result.setdefault("warnings", []).extend(n for n in notes if n)
     return result
 
 
@@ -268,25 +306,34 @@ def _render(pdf: Path, out: Path, zoom: float, hwpx: Path | None) -> dict:
         return {"ok": False, "summary": f"out_dir로 준 폴더({out})는 이미 그림이 있는 폴더예요. "
                                         "다른 폴더를 주거나 비워 두세요. 비워 두면 PDF 옆에 새 폴더를 만들어요"}
     run = _run(RENDER, [pdf, out, zoom])
-    pages = []
-    for line in run.stdout.splitlines():
+    # 쪽 목록은 PDF 쪽수와 실제로 생긴 p<k>.png로 정한다. 출력 줄(잘리지 않은 전체)에서는 쪽 번호별 값만 읽는다.
+    ends = {}
+    for line in runner.full_stdout(run).splitlines():
         m = _RENDER_LINE.match(line.strip())
         if m:
-            k = int(m.group(1))
-            pages.append({"page": k, "png": str(out / f"p{k}.png"), "content_end_pct": float(m.group(2))})
-    ok = run.ok and bool(pages) and all(Path(p["png"]).is_file() for p in pages)
-    note = ""
+            ends[int(m.group(1))] = float(m.group(2))
+    count = _page_count(pdf)
+    made = sorted(int(p.stem[1:]) for p in out.iterdir() if _PNG_NAME.fullmatch(p.name)) if out.is_dir() else []
+    pages = [{"page": k, "png": str(out / f"p{k}.png"), "content_end_pct": ends.get(k)} for k in made]
+    extra: dict = {"pages": pages, "out_dir": str(out)}
+    if not run.ok:
+        ok, summary = False, _note_full(run, "쪽 그림을 만들지 못했어요", extra)
+    elif not count:
+        ok, summary = False, "PDF 쪽수를 읽지 못했어요"
+    elif made != list(range(1, count + 1)):
+        ok, summary = False, f"PDF는 {count}쪽인데 그림은 {len(made)}장만 생겼어요: {out}"
+    else:
+        ok, summary = True, f"쪽 그림 {count}장을 만들었어요: {out}"
     if ok and hwpx is not None:
         try:
             rooms = pagefit.room_by_page(pdf, hwpx)
         except Exception as e:  # noqa: BLE001  남은 공간은 덤이다. 재지 못해도 그림은 돌려준다
-            note = f". 남은 공간(room_mm)은 재지 못했어요: {e}"
+            summary += f". 남은 공간(room_mm)은 재지 못했어요: {e}"
         else:
-            for p, room in zip(pages, rooms):
-                p["room_mm"] = room
-    summary = (f"쪽 그림 {len(pages)}장을 만들었어요: {out}" if ok else "쪽 그림을 만들지 못했어요") + note
+            for p in pages:
+                p["room_mm"] = rooms[p["page"] - 1]
     result = from_run(replace(run, stdout="") if ok else run, summary, outputs=[p["png"] for p in pages],
-                      pages=pages, out_dir=str(out))
+                      **extra)
     result["ok"] = ok
     return result
 
@@ -311,7 +358,7 @@ def _check_pdf(pdf: Path, words: list[str], from_page: int, src: Path | None, ve
     if verbose:
         args.append("-v")
     run = _run(CHECK_PDF, args)
-    lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
+    lines = [line.strip() for line in runner.full_stdout(run).splitlines() if line.strip()]
     last = lines[-1] if lines else ""
     passed = run.ok and last == "OK"
     found = re.fullmatch(r"CHECK (\d+) item\(s\)", last)
@@ -321,25 +368,27 @@ def _check_pdf(pdf: Path, words: list[str], from_page: int, src: Path | None, ve
         summary = f"글자 검사에서 확인할 곳이 {found.group(1)}개 있어요"
     else:
         summary = "글자 검사를 마치지 못했어요"
-    result = from_run(run, summary, result=last)
+    extra = {"result": last}
+    result = from_run(run, _note_full(run, summary, extra), **extra)
     result["ok"] = passed
     return result
 
 
 def _text_diff(before: Path, after: Path) -> dict:
     run = _run(TEXTDIFF, [before, after])
-    out = run.stdout.strip()
-    same = run.ok and out == "글 차이 없음"
+    full = runner.full_stdout(run).strip()
+    same = run.ok and full == "글 차이 없음"
     if same:
         summary = "글 차이 없음"
     elif run.ok:
-        changed = sum(1 for line in out.splitlines()
+        changed = sum(1 for line in full.splitlines()
                       if line.startswith(("+", "-")) and not line.startswith(("+++", "---")))
         summary = f"글이 다른 곳이 있어요(바뀐 줄 {changed}개)"
     else:
         summary = "판 비교를 마치지 못했어요"
-    diff = out if run.ok and not same else ""
-    return from_run(replace(run, stdout="") if run.ok else run, summary, same=same, diff=diff)
+    extra = {"same": same, "diff": run.stdout.strip() if run.ok and not same else ""}  # 보여 주는 diff는 잘린 것
+    summary = _note_full(run, summary, extra)
+    return from_run(replace(run, stdout="") if run.ok else run, summary, **extra)
 
 
 # ---- 도구 ----
@@ -425,8 +474,10 @@ def dump_tables(
 ) -> dict:
     """HWPX의 표를 줄·칸 글로 뽑아요(글 없이 색칠한 칸은 ■, 병합으로 가려진 자리는 〃). 한 문서 안 숫자·일정이 서로 맞는지 대조할 때 써요."""
     run = _run(DUMP_TABLES, [_input(file), *(["--fill"] if fill else [])])
-    count = sum(1 for line in run.stdout.splitlines() if line.startswith("=== 표"))
-    return from_run(run, f"표 {count}개를 뽑았어요" if run.ok else "표를 뽑지 못했어요", tables=count)
+    count = sum(1 for line in runner.full_stdout(run).splitlines() if line.startswith("=== 표"))
+    extra = {"tables": count}
+    summary = _note_full(run, f"표 {count}개를 뽑았어요" if run.ok else "표를 뽑지 못했어요", extra)
+    return from_run(run, summary, **extra)
 
 
 def _verify_all_result(report: dict, done: list[str], problems: list[str], steps: list[dict],
@@ -534,6 +585,8 @@ def verify_all(
             check = _check_pdf(pdf, words, from_page, src, False)
             steps.append(check)
             report["check_pdf"] = {"ok": check["ok"], "result": check.get("result"), "output": check["stdout"]}
+            if "full_output" in check:
+                report["check_pdf"]["full_output"] = check["full_output"]
             (done if check["ok"] else problems).append(check["summary"])
 
     # 6. 안 바뀐 곳 대조
@@ -543,6 +596,8 @@ def verify_all(
         diff = _text_diff(before, src)
         steps.append(diff)
         report["text_diff"] = {"ok": diff["ok"], "same": diff["same"], "diff": diff["diff"]}
+        if "full_output" in diff:
+            report["text_diff"]["full_output"] = diff["full_output"]
         (done if diff["ok"] else problems).append(diff["summary"])
     return _verify_all_result(report, done, problems, steps, started)
 

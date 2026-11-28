@@ -13,11 +13,12 @@ import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
+import pymupdf
 import pytest
 from mcp.server.fastmcp import Image
 
-from conftest import JOB_NAME, KIT, SECOND_BODY_TEXT, make_duplicate_entry_copy, tool_names
-from p2s_mcp import paths, tools_verify
+from conftest import JOB_NAME, KIT, SECOND_BODY_TEXT, _table_para, make_duplicate_entry_copy, tool_names
+from p2s_mcp import paths, runner, tools_verify
 from p2s_mcp.pagefit import room_by_page
 from p2s_mcp.results import sha12
 from p2s_mcp.server import build_server
@@ -335,6 +336,111 @@ def test_verify_all_real_with_compare_to(kit_tmp, sample_hwpx):
     assert rep["hangul"]["module_registered_after"] is False and rep["hangul"]["existing_hwp_preserved"] is True
     assert rep["pngs"] and all(Path(p).is_file() for p in rep["pngs"]) and rep["text_diff"]["same"] is True
     assert "hangul" not in rep["not_run"] and "render" not in rep["not_run"]
+
+
+# ---- 더한 시험: 출력이 길어 runner가 잘랐을 때(리뷰 고침 1) ----
+
+HALF_RENDER = '''"""첫 쪽 그림만 만드는 render.py(시험용)."""
+import sys
+from pathlib import Path
+
+import pymupdf
+
+pdf, out = sys.argv[1], Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+pymupdf.open(pdf)[0].get_pixmap().save(out / "p1.png")
+print("page 1: content ends at 10.0% of page height -> " + str(out / "p1.png"))
+'''
+
+
+def _varied_pdf(path: Path, count: int) -> Path:
+    """쪽마다 글 높이가 다른 PDF(k쪽 글은 60 + (k % 10) * 60pt)."""
+    doc = pymupdf.open()
+    for k in range(1, count + 1):
+        doc.new_page(width=595, height=842).insert_text((72, 60 + (k % 10) * 60), f"{k}쪽", fontname="korea",
+                                                        fontsize=12)
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_render_pages_long_output_lists_every_page(kit_tmp, tmp_path, sample_hwpx):
+    pdf = _varied_pdf(tmp_path / "long.pdf", 120)
+    out = tmp_path / ("긴 이름·그림 폴더 " * 6).strip()  # 줄마다 긴 경로가 찍혀 render.py 출력이 2만 자를 넘는다
+    res = render_pages(str(pdf), out_dir=str(out), hwpx=str(sample_hwpx))
+    assert list((kit_tmp.runtime / "mcp" / "out").iterdir())  # 출력이 실제로 잘려 전체가 파일로 남았다
+    pages = res[0]["pages"]
+    assert res[0]["ok"] and [p["page"] for p in pages] == list(range(1, 121))
+    assert all(Path(p["png"]) == out / f"p{p['page']}.png" and Path(p["png"]).is_file() for p in pages)
+    assert all(isinstance(p["content_end_pct"], float) for p in pages)
+    assert pages[44]["content_end_pct"] > pages[49]["content_end_pct"]  # 45쪽(360pt) > 50쪽(60pt): 가운데 쪽도 제 값
+    assert [p["room_mm"] for p in pages] == room_by_page(pdf, sample_hwpx)  # 남은 공간은 쪽 번호로 맞춘다
+
+
+def test_render_pages_fails_when_pictures_are_missing(fake_kit, tmp_path, sample_pdf):
+    (fake_kit.root / VERIFY_REL / "render.py").write_text(HALF_RENDER, encoding="utf-8")
+    r = render_pages(str(sample_pdf), out_dir=str(tmp_path / "png"))
+    assert r["ok"] is False and "PDF는 2쪽인데 그림은 1장만 생겼어요" in r["summary"]
+
+
+def test_dump_tables_counts_all_tables_when_output_is_long(tmp_path, sample_hwpx):
+    many = _edited_hwpx(sample_hwpx, tmp_path / "many.hwpx", "</hs:sec>",
+                        "".join(_table_para(4000000000 + i * 100) for i in range(220)) + "</hs:sec>")
+    r = dump_tables(str(many))
+    assert r["ok"] and r["tables"] == 221 and "줄임" in r["stdout"]
+    assert "내용이 길어서 일부만 보여요. 전체는 full_output 파일에 있어요" in r["summary"]
+    assert Path(r["full_output"]).read_text(encoding="utf-8").count("=== 표") == 221
+
+
+def test_text_diff_counts_from_full_output_when_long(tmp_path, sample_hwpx, monkeypatch):
+    monkeypatch.setattr(runner, "_TRIM_OVER", 120)  # 짧은 diff도 잘리게 한다
+    monkeypatch.setattr(runner, "_TRIM_KEEP", 30)
+    after = _edited_hwpx(sample_hwpx, tmp_path / "after.hwpx", SECOND_BODY_TEXT, "바뀐 문단입니다.")
+    r = text_diff(str(sample_hwpx), str(after))
+    assert r["ok"] and r["same"] is False and "바뀐 줄 2개" in r["summary"] and "full_output" in r
+    assert "줄임" in r["diff"] and "+바뀐 문단입니다." in Path(r["full_output"]).read_text(encoding="utf-8")
+
+
+# ---- 더한 시험: 미리보기 훅·쪽수 기록은 결과를 잃지 않는다(리뷰 고침 1) ----
+
+def test_hook_failure_keeps_result_and_done_hook_runs(fake_kit, kit_tmp, sample_hwpx, monkeypatch):
+    calls = []
+
+    def broken_start(job, src):
+        calls.append("start")
+        raise RuntimeError("미리보기 고장")
+
+    monkeypatch.setattr(tools_verify, "on_verify_start", broken_start)
+    monkeypatch.setattr(tools_verify, "on_verify_done", lambda job, src, result: calls.append(("done", result["ok"])))
+    doc = kit_tmp.job / "결과" / "a.hwpx"
+    shutil.copyfile(sample_hwpx, doc)
+    r = hangul_verify(str(doc))
+    assert r["ok"] and calls == ["start", ("done", True)]
+    assert any("미리보기 고장" in w for w in r["warnings"])
+
+
+def test_done_hook_runs_even_when_verify_raises(fake_kit, kit_tmp, sample_hwpx, monkeypatch):
+    calls = []
+    monkeypatch.setattr(tools_verify, "on_verify_done", lambda job, src, result: calls.append(result["ok"]))
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("뜻밖")
+
+    monkeypatch.setattr(tools_verify, "_hangul_result", broken)
+    doc = kit_tmp.job / "결과" / "a.hwpx"
+    shutil.copyfile(sample_hwpx, doc)
+    with pytest.raises(RuntimeError):
+        hangul_verify(str(doc))
+    assert calls == [False]
+
+
+def test_index_write_failure_keeps_success(fake_kit, sample_hwpx, monkeypatch):
+    def full_disk(*args):
+        raise OSError("디스크가 가득 찼어요")
+
+    monkeypatch.setattr(tools_verify, "_index_add", full_disk)
+    r = hangul_verify(str(sample_hwpx))
+    assert r["ok"] and r["pages"] == 2 and any("verify_index" in w for w in r["warnings"])
 
 
 # ---- 더한 시험: 서버 등록·옵션 표 ----

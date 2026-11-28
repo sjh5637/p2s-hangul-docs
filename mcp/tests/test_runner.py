@@ -107,6 +107,18 @@ def test_trim_keeps_head_and_tail_exactly(tmp_path):
     assert r.stdout == "x" * 10000 + "…(10001자 줄임)…" + "x" * 9999 + "\n"
 
 
+def test_trimmed_stdout_kept_whole_in_file(kit_tmp, tmp_path):
+    code = "for i in range(3000):\n    print(f'{i}번째 줄·가나다')"
+    r = run_script(write_script(tmp_path, code))
+    expected = "".join(f"{i}번째 줄·가나다\n" for i in range(3000))
+    assert "줄임" in r.stdout and "1500번째 줄" not in r.stdout  # 가운데는 잘렸다
+    out = Path(r.stdout_file)
+    assert out.parent == kit_tmp.runtime / "mcp" / "out" and out.suffix == ".txt"
+    assert out.read_text(encoding="utf-8") == expected and runner.full_stdout(r) == expected
+    short = run_script(write_script(tmp_path, "print('짧음')", name="short.py"))
+    assert short.stdout_file is None and runner.full_stdout(short) == "짧음\n"
+
+
 def test_guard_line_kept_even_when_stderr_is_trimmed(kit_tmp, tmp_path):
     target = kit_tmp.job / "원본" / "x.txt"
     code = ("import sys\n"

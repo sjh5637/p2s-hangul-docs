@@ -37,6 +37,18 @@ class RunResult:
     seconds: float
     timed_out: bool
     violations: list[str]
+    stdout_file: str | None = None  # stdout이 길어 잘렸으면 잘리기 전 전체를 담은 파일
+
+
+def full_stdout(run: RunResult) -> str:
+    """잘리기 전 stdout 전체. 길어서 파일에 남겼으면 그 파일을 읽는다(못 읽으면 잘린 것을 준다).
+    도구가 출력을 읽어 셈하거나 목록을 만들 때는 run.stdout 대신 이것을 쓴다."""
+    if run.stdout_file:
+        try:
+            return Path(run.stdout_file).read_text(encoding="utf-8")
+        except OSError:
+            pass
+    return run.stdout
 
 
 # ---- 환경 ----
@@ -113,6 +125,19 @@ def _trim(text: str) -> str:
     if len(text) <= _TRIM_OVER:
         return text
     return f"{text[:_TRIM_KEEP]}…({len(text) - 2 * _TRIM_KEEP}자 줄임)…{text[-_TRIM_KEEP:]}"
+
+
+def _save_full(text: str) -> str | None:
+    """잘리기 전 출력 전체를 mcp_dir()/out/<uuid>.txt(새 파일)에 남긴다. 남기지 못하면 None."""
+    try:
+        directory = paths.mcp_dir() / "out"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{uuid.uuid4().hex}.txt"
+        with open(path, "x", encoding="utf-8") as f:
+            f.write(text)
+        return str(path)
+    except OSError:
+        return None
 
 
 def _decode(chunks: list[bytes]) -> str:
@@ -299,4 +324,5 @@ def run_script(script: Path, args: Sequence[str] = (), *, outputs: Sequence[Path
     violations = _snapshot_violations(before.diff(after), [k for _, k in owned_list])
     violations += [line for line in _guard_lines(err) if line not in violations]
     ok = code == 0 and not timed_out and not violations
-    return RunResult(ok, code, _trim(out), _trim(err), seconds, timed_out, violations)
+    stdout_file = _save_full(out) if len(out) > _TRIM_OVER else None
+    return RunResult(ok, code, _trim(out), _trim(err), seconds, timed_out, violations, stdout_file)
