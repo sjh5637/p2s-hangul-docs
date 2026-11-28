@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>미리보기</title>
+<style>
+  :root { --bg:#f3f4f6; --card:#fff; --ink:#1f2937; --sub:#6b7280; --line:#d1d5db;
+          --hit:#2563eb; --hitbg:rgba(37,99,235,.10); --pic:#c2410c; --picbg:rgba(194,65,12,.10);
+          --warn:#b45309; --warnbg:#fef3c7; --now:#065f46; --nowbg:#d1fae5; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"Malgun Gothic","맑은 고딕",sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line); }
+  #now { background:var(--nowbg); color:var(--now); padding:7px 16px; font-size:14px; display:flex; flex-direction:column; gap:2px; }
+  #now b { font-weight:700; margin-right:6px; }
+  #note { font-size:13px; }
+  #note:empty { display:none; }
+  #info { padding:8px 16px; display:flex; flex-wrap:wrap; gap:6px 18px; align-items:baseline; }
+  #ver { font-size:20px; font-weight:700; }
+  #title { font-size:15px; }
+  #time, #count { color:var(--sub); font-size:14px; }
+  #count.warn { color:var(--warn); background:var(--warnbg); padding:1px 8px; border-radius:6px; font-weight:700; }
+  #changed { font-size:14px; color:var(--hit); font-weight:700; }
+  #help { font-size:13px; color:var(--sub); margin-left:auto; }
+  #zoombtn { font:inherit; font-size:13px; border:1px solid var(--line); background:#fff; border-radius:6px; padding:3px 10px; cursor:pointer; }
+  #flash { position:fixed; right:16px; top:96px; background:var(--hit); color:#fff; padding:8px 14px;
+           border-radius:8px; font-size:14px; opacity:0; transition:opacity .4s; z-index:8; pointer-events:none; }
+  #flash.on { opacity:1; }
+  main { display:flex; flex-wrap:wrap; gap:16px; padding:16px 16px 140px; align-items:flex-start; }
+  #empty { margin:24px 8px; color:var(--sub); font-size:15px; }
+  figure { margin:0; background:var(--card); border:2px solid var(--line); border-radius:6px; padding:6px; width:min(47vw, 640px); }
+  body.zoom figure { width:min(96vw, 1150px); }
+  figure.changed { border-color:var(--hit); }
+  figure.new { border-color:var(--warn); }
+  .wrap { position:relative; user-select:none; cursor:crosshair; }
+  .wrap img { width:100%; display:block; pointer-events:none; }
+  .el { position:absolute; border-radius:2px; }
+  .el:hover { outline:2px solid var(--hit); background:var(--hitbg); cursor:pointer; }
+  .el.pic:hover { outline-color:var(--pic); background:var(--picbg); }
+  .el.sel { outline:3px solid var(--hit); background:var(--hitbg); }
+  .el.pic.sel { outline-color:var(--pic); background:var(--picbg); }
+  .el.pic { z-index:2; }
+  .drag { position:absolute; border:2px dashed var(--hit); background:var(--hitbg); z-index:3; pointer-events:none; }
+  .wsel { position:absolute; background:rgba(37,99,235,.22); pointer-events:none; z-index:1; }
+  figcaption { font-size:13px; color:var(--sub); padding:4px 2px 0; display:flex; gap:12px; }
+  figcaption .room { margin-left:auto; }
+  .badge { font-weight:700; color:var(--hit); }
+  figure.new .badge { color:var(--warn); }
+  #tip { position:fixed; z-index:6; pointer-events:none; background:#111827; color:#fff; font-size:12px; padding:3px 7px; border-radius:5px; display:none; white-space:nowrap; }
+  #tray { position:fixed; left:16px; right:16px; bottom:12px; z-index:6; background:#111827; color:#f9fafb; border-radius:10px;
+          padding:10px 14px; font-size:13px; box-shadow:0 6px 20px rgba(0,0,0,.25); display:none; }
+  #tray pre { margin:6px 0 0; white-space:pre-wrap; font-family:inherit; max-height:90px; overflow:auto; color:#e5e7eb; user-select:text; }
+  #tray .ok { color:#6ee7b7; font-weight:700; }
+  #tray .no { color:#fcd34d; font-weight:700; }
+  #tray button { font:inherit; font-size:12px; margin-left:8px; border:0; border-radius:5px; padding:2px 8px; cursor:pointer; }
+  .tbl { position:absolute; pointer-events:none; border-radius:2px; }
+  .tbl.sel, .tbl.hl { outline:3px solid var(--hit); background:var(--hitbg); }
+  .el.hl { outline:2px solid var(--hit); background:var(--hitbg); }
+  .el.pic.hl { outline-color:var(--pic); background:var(--picbg); }
+  #listbtn { font:inherit; font-size:13px; border:1px solid var(--hit); color:var(--hit); background:#fff; border-radius:6px; padding:3px 10px; cursor:pointer; }
+  body.panel #listbtn { background:var(--hit); color:#fff; }
+  #panel { position:fixed; top:0; right:0; bottom:0; width:340px; z-index:7; background:var(--card); border-left:1px solid var(--line);
+           display:none; flex-direction:column; box-shadow:-6px 0 18px rgba(0,0,0,.08); }
+  body.panel #panel { display:flex; }
+  body.panel main { padding-right:356px; }
+  body.panel #tray { right:356px; }
+  #panel .top { padding:10px 12px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px; }
+  #panel .top b { font-size:15px; }
+  #panel .top button { margin-left:auto; font:inherit; font-size:13px; border:0; background:none; cursor:pointer; color:var(--sub); }
+  #ptabs { display:flex; gap:6px; padding:8px 12px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  #ptabs:empty { display:none; }
+  #ptabs button { font:inherit; font-size:13px; border:1px solid var(--line); background:#fff; border-radius:14px; padding:2px 12px; cursor:pointer; }
+  #ptabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  #plist { overflow:auto; padding:6px 0 20px; font-size:13px; }
+  #plist h4 { margin:12px 12px 4px; font-size:12px; color:var(--sub); font-weight:700; }
+  #plist .none { margin:12px; color:var(--sub); }
+  .it { padding:5px 12px; cursor:pointer; line-height:1.4; border-left:3px solid transparent; }
+  .it:hover { background:var(--hitbg); border-left-color:var(--hit); }
+  .it.pic:hover { background:var(--picbg); border-left-color:var(--pic); }
+  .it .k { font-weight:700; margin-right:6px; }
+  .it .s { color:var(--sub); }
+  .it.sub { padding-left:28px; }
+  details > summary { list-style:none; }
+  details > summary::-webkit-details-marker { display:none; }
+  .tog { color:var(--sub); font-size:12px; padding:0 12px 4px 28px; cursor:pointer; }
+  @media (max-width:700px) { figure { width:100%; } #help { margin-left:0; } #panel { width:100%; } body.panel main { padding-right:16px; } }
+</style></head>
+<body>
+<header>
+  <div id="now">
+    <div><b>지금</b><span id="status">대기 중</span> <span id="elapsed"></span></div>
+    <div id="note"></div>
+  </div>
+  <div id="info">
+    <span id="ver"></span><span id="title"></span><span id="time"></span>
+    <span id="count"></span><span id="changed"></span>
+    <span id="help">누르면 칸·줄·그림, 두 번 누르면 표 전체, 끌면 영역을 복사해요 → 대화창에 붙여 넣기</span>
+    <button id="zoombtn" type="button">크게 보기</button>
+    <button id="listbtn" type="button">요소 목록</button>
+  </div>
+</header>
+<aside id="panel">
+  <div class="top"><b>요소 목록</b><span class="s" id="pcount"></span><button id="pclose" type="button">닫기 ✕</button></div>
+  <div id="ptabs"></div>
+  <div id="plist"></div>
+</aside>
+<div id="flash">새 판이 나왔어요</div>
+<main id="pages"><p id="empty">아직 확인한 판이 없어요</p></main>
+<div id="tip"></div>
+<div id="tray"><span class="ok" id="trayhead">복사했어요</span> <span id="traysub"></span><button id="recopy" type="button">다시 복사</button><pre id="traytext"></pre></div>
+<script src="app.js"></script>
+</body></html>

@@ -203,16 +203,22 @@ def _edge_path() -> Path | None:
     return None
 
 
-def edge_dump_dom(html: Path) -> str:
-    """msedge 헤드리스로 html을 열어 자바스크립트가 돈 뒤의 DOM을 돌려준다."""
+def edge_dump_dom(html: Path, console: list | None = None) -> str:
+    """msedge 헤드리스로 html을 열어 자바스크립트가 돈 뒤의 DOM을 돌려준다.
+    console에 목록을 주면 그 쪽(file://)의 콘솔 메시지(console.log/error, 잡히지 않은 오류)를 담아 준다.
+    Edge에 딸린 확장 기능(chrome-extension://)이 찍는 메시지는 뺀다."""
     edge = _edge_path()
     if edge is None:
         pytest.skip("msedge.exe가 없어요")
+    log_args = ["--enable-logging=stderr", "--v=0"] if console is not None else []
     with tempfile.TemporaryDirectory() as profile:
         proc = subprocess.run(
             [str(edge), "--headless=new", "--disable-gpu", "--no-first-run",
-             f"--user-data-dir={profile}", "--virtual-time-budget=6000",
+             f"--user-data-dir={profile}", "--virtual-time-budget=6000", *log_args,
              "--dump-dom", Path(html).resolve().as_uri()],
             capture_output=True, stdin=subprocess.DEVNULL, timeout=60,
         )
+    if console is not None:
+        console.extend(line for line in proc.stderr.decode("utf-8", errors="replace").splitlines()
+                       if ":CONSOLE" in line and "source: file:" in line)
     return proc.stdout.decode("utf-8", errors="replace")

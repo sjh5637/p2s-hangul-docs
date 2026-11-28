@@ -94,11 +94,10 @@ def page_layout(page: pymupdf.Page) -> dict:
         if t.rows:
             for cb in t.rows[0].cells:
                 names.append("" if cb is None else _squash(page.get_textbox(pymupdf.Rect(cb))))
-        cols = []
+        cols = []  # 칸 번호(1부터) - 1 자리에 그 열의 가로 범위. 칸이 하나도 없는 열은 None
         for ci in range(t.col_count):
             xs = [row.cells[ci] for row in t.rows if ci < len(row.cells) and row.cells[ci] is not None]
-            if xs:
-                cols.append(fx(min(c[0] for c in xs), max(c[2] for c in xs)))
+            cols.append(fx(min(c[0] for c in xs), max(c[2] for c in xs)) if xs else None)
         tables.append({"t": ti, "b": f(t.bbox), "rows": [f(r.bbox) for r in t.rows], "cols": cols,
                        "head": " | ".join(n for n in names if n)[:80], "col_names": names, "doc": None})
         for ri, row in enumerate(t.rows, 1):

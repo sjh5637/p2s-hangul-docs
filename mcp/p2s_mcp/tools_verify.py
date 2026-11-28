@@ -17,7 +17,7 @@ import pymupdf
 from mcp.server.fastmcp import FastMCP, Image
 from pydantic import Field
 
-from . import guards, pagefit, paths, runner
+from . import guards, pagefit, paths, preview, runner
 from .com_lock import HangulBusy, hangul_lock
 from .guards import GuardError
 from .results import from_run, logged, sha12
@@ -56,14 +56,39 @@ _PNG_NAME = re.compile(r"p\d+\.png", re.IGNORECASE)
 _RENDER_LINE = re.compile(r"page (\d+): content ends at ([\d.]+)% of page height")
 
 
-# ---- 미리보기 훅(Task 8에서 채운다) ----
+# ---- 미리보기 훅 ----
+# 작업 폴더 안 파일만 부른다(_hangul이 정한다). 여기서 난 예외는 _call_hook이 경고로 바꾼다.
+
+def _job_title(job: str) -> str:
+    """작업 폴더 이름에서 앞 번호를 뺀 것(01_계획서 → 계획서)."""
+    return re.sub(r"^\d+_", "", job) or job
+
+
+def _short(summary) -> str:
+    """미리보기 첫 줄에 넣을 짧은 실패 이유. 덧붙인 말(· 뒤)은 뺀다."""
+    text = str(summary or "한글 확인을 마치지 못했어요")
+    text = text.removeprefix("⚠ ").split(" · ")[0].strip()
+    return text if len(text) <= 80 else text[:80] + "…"
+
 
 def on_verify_start(job: str, src: Path) -> None:
-    """작업 폴더 안 파일을 한글로 열기 시작할 때 부른다."""
+    """작업 폴더 안 파일을 한글로 열기 시작할 때 부른다. 에이전트가 적어 둔 둘째 줄(note)은 그대로 둔다."""
+    preview.set_status(job, "한글로 열어 확인 중", note=None, timer=True)
 
 
 def on_verify_done(job: str, src: Path, result: dict) -> None:
-    """작업 폴더 안 파일의 한글 확인이 끝났을 때(성공·실패 모두) 부른다."""
+    """작업 폴더 안 파일의 한글 확인이 끝났을 때(성공·실패 모두) 부른다. 성공하면 그 PDF로 새 판을 올린다."""
+    if not (result.get("ok") and result.get("pdf")):
+        preview.set_status(job, f"실패 — {_short(result.get('summary'))}")
+        return
+    label = preview.label_of(src)
+    try:
+        state = preview.publish(job, Path(result["pdf"]), src, label, _job_title(job))
+    except Exception:
+        preview.set_status(job, f"실패 — {label} 미리보기 그림을 만들지 못했어요")
+        raise
+    pages = result.get("pages") or len(state["pages"])
+    preview.set_status(job, f"확인 끝 — {label} · 쪽수 {pages}")
 
 
 # ---- 공통 ----

@@ -5,6 +5,7 @@ import pytest
 from pathlib import Path
 
 from conftest import edited_copy_of
+from p2s_mcp import preview
 from p2s_mcp.preview import ensure_page, label_of, preview_dir, publish, set_status
 
 
@@ -62,7 +63,8 @@ def test_publish_40_pages_under_60s(kit_tmp, long_pdf):
     assert time.time() - t < 60
 
 
-def test_ensure_page_without_static_folder(kit_tmp):
+def test_ensure_page_without_static_folder(kit_tmp, tmp_path, monkeypatch):
+    monkeypatch.setattr(preview, "STATIC_DIR", tmp_path / "없는 폴더")
     assert ensure_page("01").name == "index.html"
     assert not (preview_dir("01") / "app.js").exists()
 

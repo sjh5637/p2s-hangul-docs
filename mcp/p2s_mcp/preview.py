@@ -13,10 +13,11 @@ from PIL import Image, ImageChops
 
 from . import pagefit, paths
 from .jobs import resolve_job
-from .preview_layout import assign_doc_numbers, hwpx_table_heads, page_layout
+from .preview_layout import MM, assign_doc_numbers, hwpx_table_heads, page_layout
 
 KEEP = 10
 ZOOM = 1.6
+STATIC_DIR = Path(__file__).parent / "preview_static"
 STATIC_FILES = ("index.html", "app.js")
 
 
@@ -63,10 +64,9 @@ def ensure_page(job: str) -> Path:
     """정적 화면 파일을 미리보기 폴더에 복사하고 index.html 경로를 돌려준다. 패키지에 파일이 없으면 아무것도 안 한다."""
     out = preview_dir(job)
     out.mkdir(parents=True, exist_ok=True)
-    src = Path(__file__).parent / "preview_static"
-    if src.is_dir():
+    if STATIC_DIR.is_dir():
         for name in STATIC_FILES:
-            s, d = src / name, out / name
+            s, d = STATIC_DIR / name, out / name
             if s.is_file() and (not d.is_file() or d.read_bytes() != s.read_bytes()):
                 shutil.copyfile(s, d)
     return out / "index.html"
@@ -134,7 +134,9 @@ def _publish(job: str, out: Path, pdf: Path, hwpx: Path | None, label: str, titl
         for i, page in enumerate(doc, 1):
             name = f"p{i}.png"
             page.get_pixmap(matrix=pymupdf.Matrix(ZOOM, ZOOM)).save(vdir / name)
-            pages.append({"no": i, "src": f"{vdir.name}/{name}", "room_mm": None, **page_layout(page)})
+            pages.append({"no": i, "src": f"{vdir.name}/{name}", "room_mm": None,
+                          "w_mm": round(page.rect.width * MM, 1), "h_mm": round(page.rect.height * MM, 1),
+                          **page_layout(page)})
 
     heads = []
     if hwpx is not None:
