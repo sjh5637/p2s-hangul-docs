@@ -114,6 +114,16 @@ def test_snapshot_removed_and_new_files(kit_tmp):
     assert c.kind == "removed" and c.in_original and c.path.name == "양식.hwpx"
 
 
+def test_snapshot_reports_new_file_only_in_original(kit_tmp):
+    (kit_tmp.job / "원본" / "하위").mkdir()
+    before = Snapshot.take()
+    (kit_tmp.job / "원본" / "하위" / "새.txt").write_bytes(b"n")
+    (kit_tmp.job / "결과" / "새.txt").write_bytes(b"n")  # 원본 밖의 새 파일은 보고하지 않는다
+    [c] = before.diff(Snapshot.take())
+    assert (c.path.name, c.kind, c.in_original) == ("새.txt", "added", True)
+    assert c.path.parent.name == "하위"
+
+
 def test_snapshot_without_jobs_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("P2S_JOBS_DIR", str(tmp_path / "없음"))
     snap = Snapshot.take()

@@ -75,7 +75,7 @@ def check_output(path: str | Path) -> Path:
 @dataclass
 class Change:
     path: Path
-    kind: Literal["changed", "removed"]
+    kind: Literal["changed", "removed", "added"]  # added는 원본 폴더 안의 새 파일일 때만
     in_original: bool
 
 
@@ -185,7 +185,8 @@ class Snapshot:
         return snap
 
     def diff(self, after: "Snapshot") -> list[Change]:
-        """before(self)에 있던 파일 중 바뀐 것과 사라진 것. 새 파일은 보고하지 않는다."""
+        """before(self)에 있던 파일 중 바뀐 것과 사라진 것, 그리고 원본 폴더 안에 새로 생긴 파일.
+        원본 밖의 새 파일은 보고하지 않는다(도구가 만드는 출력이 그렇다)."""
         changes: list[Change] = []
         for key, old in self.files.items():
             new = after.files.get(key)
@@ -197,4 +198,7 @@ class Snapshot:
             if old.sha is not None and new.sha is not None and old.sha == new.sha:
                 continue  # 시각만 바뀌고 내용은 같다
             changes.append(Change(new.path, "changed", is_in_original(new.path)))
+        for key, new in after.files.items():
+            if key not in self.files and is_in_original(new.path):
+                changes.append(Change(new.path, "added", True))
         return changes

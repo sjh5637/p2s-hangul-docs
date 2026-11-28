@@ -16,31 +16,14 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
+from .runner import CREATE_NO_WINDOW, child_env
+
 KIT_ROOT = Path(__file__).resolve().parents[2]
 VERIFY_SCRIPTS = KIT_ROOT / ".claude" / "skills" / "p2s-hwpx-verify" / "scripts"
 SPIKE_DIR = KIT_ROOT / ".runtime" / "hwp" / "mcp_spike"
-CREATE_NO_WINDOW = 0x08000000
 # 0단계 기록용: MCP 클라이언트가 서버에 넘긴 환경 변수(고치기 전)
 CLIENT_ENV = {"count": len(os.environ), "had_WINDIR": "WINDIR" in os.environ,
               "had_SYSTEMROOT": "SYSTEMROOT" in os.environ}
-
-
-def _system_windows_dir() -> str:
-    import ctypes
-
-    buf = ctypes.create_unicode_buffer(260)
-    ctypes.windll.kernel32.GetSystemWindowsDirectoryW(buf, len(buf))
-    return buf.value
-
-
-def _child_env() -> dict:
-    """하위 프로세스 환경. MCP 클라이언트가 환경 변수를 줄여 넘기면(파이썬 MCP 클라이언트는 WINDIR을 뺀다)
-    한글 COM이 "서버 실행이 실패했습니다"로 실패하므로(2026-11-28 확인) 빠진 WINDIR·SYSTEMROOT를 채운다."""
-    env = dict(os.environ)
-    windows = env.get("SYSTEMROOT") or env.get("WINDIR") or _system_windows_dir()
-    env.setdefault("SYSTEMROOT", windows)
-    env.setdefault("WINDIR", windows)
-    return env
 
 
 def _resolve(file: str) -> Path:
@@ -54,7 +37,7 @@ def _run(args: list[str], timeout: int) -> dict:
     try:
         p = subprocess.run(
             [sys.executable, "-X", "utf8", *args],
-            cwd=KIT_ROOT, env=_child_env(), stdin=subprocess.DEVNULL, capture_output=True,
+            cwd=KIT_ROOT, env=child_env(), stdin=subprocess.DEVNULL, capture_output=True,
             encoding="utf-8", errors="replace", timeout=timeout, creationflags=CREATE_NO_WINDOW,
         )
     except subprocess.TimeoutExpired:
