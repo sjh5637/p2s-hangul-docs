@@ -21,10 +21,10 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
-from . import guards, jobs, knowledge, paths, tools_docs, tools_hwpx, tools_preview, tools_verify
+from . import guards, improve, jobs, knowledge, paths, tools_docs, tools_hwpx, tools_preview, tools_verify
 
 NAME = "p2s-hangul"
-MODULES = (jobs, tools_verify, tools_preview, knowledge, tools_docs, tools_hwpx)  # 모듈마다 GROUP이 있다
+MODULES = (jobs, tools_verify, tools_preview, knowledge, improve, tools_docs, tools_hwpx)  # 모듈마다 GROUP이 있다
 TOOLS_ENV = "P2S_MCP_TOOLS"
 REQUIRE_KIT_ENV = "P2S_MCP_REQUIRE_KIT_CWD"
 CORE = "core"

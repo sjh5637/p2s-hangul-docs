@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import JOB_NAME, KIT, tool_names
-from p2s_mcp import guards, jobs, knowledge, paths, server, tools_docs, tools_hwpx, tools_preview, tools_verify
+from p2s_mcp import guards, improve, jobs, knowledge, paths, server, tools_docs, tools_hwpx, tools_preview, tools_verify
 from p2s_mcp.knowledge import guide, list_topics, read_topic
 from p2s_mcp.server import build_server, housekeeping, start_housekeeping
 
@@ -20,10 +20,10 @@ SKILLS = {"p2s-hwpx-verify", "p2s-updating-yearly-hwp-docs", "p2s-hangul-report"
           "p2s-hwpx-collaboration-map", "p2s-continue-work-in-other-agent", "hwpx"}
 FRONT = "---\nname: p2s-x\ndescription: 시험용 스킬이에요\n---\n"
 
-# 지금 도구는 39개다. Task 12가 보완 도구 둘(note_improvement 등)을 더하면 41로 올린다.
-EXPECTED_MIN_TOOLS = 39
+# 지금 도구는 41개다(보완 도구 둘 포함).
+EXPECTED_MIN_TOOLS = 41
 # 안내문에 먼저 적어 둔, 아직 없는 도구(Task 12가 단다). 도구가 생기면 여기서 뺀다.
-FORTHCOMING_TOOLS = {"note_improvement"}
+FORTHCOMING_TOOLS: set[str] = set()
 
 HOUR = 3600
 DAY = 24 * HOUR
@@ -176,7 +176,7 @@ def test_server_has_instructions():
 # ---- 묶음 ----
 
 def test_every_tool_module_has_group():
-    assert {m.GROUP for m in (jobs, tools_verify, tools_preview, knowledge)} == {"core"}
+    assert {m.GROUP for m in (jobs, tools_verify, tools_preview, knowledge, improve)} == {"core"}
     assert {m.GROUP for m in (tools_docs, tools_hwpx)} == {"extra"}
 
 
