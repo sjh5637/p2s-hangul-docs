@@ -66,7 +66,7 @@ def test_lock_released_after_exception(kit_tmp):
 def test_usage_log_has_no_file_names(kit_tmp):
     log_call("hwpx_doctor", True, 0.5, None, "04_예시 평가 2학기 정리")
     line = _last_line()
-    assert line["job"] == "04" and "교육과정" not in json.dumps(line, ensure_ascii=False)
+    assert line["job"] == "04" and "예시 평가" not in json.dumps(line, ensure_ascii=False)
     assert set(line) == {"ts", "tool", "ok", "sec", "err", "job"}
     assert line["tool"] == "hwpx_doctor" and line["ok"] is True and line["err"] is None and line["sec"] == 0.5
     assert "T" in line["ts"] and len(line["ts"]) == 19  # 초까지의 ISO-8601 지역 시각

@@ -16,3 +16,8 @@
 
 | 날짜 | 도구 | 무엇이 안 됐나 | 어떻게 풀었나 | 쓴 스크립트 위치 | 처리 |
 |---|---|---|---|---|---|
+| 2026-11-28 | render_pages, verify_all | 그러데이션 채우기를 큰 사각형 여러 개로 그리고 띠 모양으로 잘라 낸 쪽에서 남은 공간(room_mm)이 -0.4mm로 나옴(보이는 내용 기준 약 9.5mm) | pagefit이 잘라 내기(clip) 안에서 보이는 부분만 재도록 고침 | mcp/p2s_mcp/pagefit.py | 처리: 2026-11-28, 0.1.0 |
+| 2026-11-28 | hwpx_inventory | output 없이 부르면 inventory에 전체 목록을 담으면서 잘린 stdout(2만 자)도 함께 싣고 summary에 '일부만 보여요'라고 적음. 결과가 두 배로 커지고 문구가 헷갈림 | 받아들이기 시험에서는 inventory 값만 읽음 | - |  |
+| 2026-11-28 | verify_all(Codex) | codex exec(승인 정책 never)에서 MCP 도구 호출이 'requires approval'로 거절됨 | codex exec --approve-for-me로 한 번 돌림. 읽기만 하는 도구에 readOnlyHint 표시를 달면 승인 없이 되는지 확인할 것 | - |  |
+| 2026-11-28 | hangul_convert, verify_all | 바꾼 파일 이름이 늘 converted.hwpx라 그 파일을 검증하면 작업 폴더가 converted_vrNN으로 생겨 어느 문서인지 안 보임 | 그대로 둠(원래 이름을 넣은 새 이름을 쓸지 정할 것) | - |  |
+| 2026-11-28 | review_improvements | check_pdf·verify_all이 확인할 곳을 찾아 ok=false를 내면 사용 기록에 실패로 남아 '자주 실패해요'로 제안됨. 도구가 못 돈 것과 찾은 것이 섞임 | 받아들이기 시험에서는 결과 summary로 구분함 | - |  |

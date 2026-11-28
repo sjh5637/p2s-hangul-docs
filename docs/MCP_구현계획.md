@@ -288,7 +288,7 @@ def test_lock_released_after_exception(kit_tmp):
 def test_usage_log_has_no_file_names(kit_tmp):
     log_call("hwpx_doctor", True, 0.5, None, "04_예시 평가 2학기 정리")
     line = json.loads((paths.mcp_dir() / "usage.jsonl").read_text(encoding="utf-8").splitlines()[-1])
-    assert line["job"] == "04" and "교육과정" not in json.dumps(line, ensure_ascii=False)
+    assert line["job"] == "04" and "예시 평가" not in json.dumps(line, ensure_ascii=False)
 
 def test_logged_turns_guard_error_into_result(kit_tmp):
     @logged("t")

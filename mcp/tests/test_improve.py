@@ -99,7 +99,7 @@ def test_job_name_on_disk_keeps_rest_of_text(tmp_kit_docs, kit_tmp):
     cells = _last_cells(tmp_kit_docs)
     assert cells[2] == "작업/04 파일에서 시간 초과"
     assert cells[3] == "04 폴더에서 직접 실행"
-    assert "예시 평가" not in "".join(cells) and "만들기" not in "".join(cells)
+    assert "예시 평가" not in "".join(cells) and "정리" not in "".join(cells)
 
 
 def test_job_name_not_on_disk_uses_fallback(tmp_kit_docs):

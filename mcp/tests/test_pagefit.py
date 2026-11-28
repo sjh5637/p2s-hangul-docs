@@ -81,6 +81,36 @@ def test_content_bottom_ignores_marks_below_limit():
     assert content_bottom_mm(page, 288) > 285
 
 
+def _append_content(doc, page, stream: bytes) -> None:
+    """쪽 내용 끝에 PDF 그리기 명령을 덧붙인다(잘라 내기 시험용)."""
+    xref = doc.get_new_xref()
+    doc.update_object(xref, "<<>>")
+    doc.update_stream(xref, stream)
+    refs = " ".join(f"{x} 0 R" for x in [*page.get_contents(), xref])
+    doc.xref_set_key(page.xref, "Contents", f"[{refs}]")
+
+
+def _pdf_y(mm: float, page_height_pt: float = 842) -> float:
+    """위에서 잰 mm → PDF 좌표(아래에서 잰 pt)."""
+    return page_height_pt - mm * PT_PER_MM
+
+
+def test_content_bottom_counts_only_visible_part_of_clipped_drawings():
+    # 실제 평가서(2026-11-28 받아들이기 시험): 한글은 제목 띠의 그러데이션을 큰 사각형 수십 개로 그리고
+    # 띠 모양으로 잘라 낸다. 잘라 내기를 무시하면 쪽 아래(본문 아래 끝 근처)까지 내려간 것으로 잰다.
+    doc = pymupdf.open()
+    page = _page_with_marks(doc, 180)
+    band_top, band_bottom, square_bottom = 25, 35, 270
+    clip_y, clip_h = _pdf_y(band_bottom), (band_bottom - band_top) * PT_PER_MM
+    fill_y, fill_h = _pdf_y(square_bottom), (square_bottom - 20) * PT_PER_MM
+    line_y = _pdf_y(200)
+    stream = (f"q 72 {clip_y:.2f} 300 {clip_h:.2f} re W n 0 0 1 rg -150 {fill_y:.2f} 700 {fill_h:.2f} re f Q\n"
+              f"q 0 0 595 842 re W n 0.5 w 72 {line_y:.2f} m 300 {line_y:.2f} l S Q\n").encode()
+    _append_content(doc, page, stream)
+    # 잘린 사각형은 띠 아래 끝(35mm)까지만 보인다. 가장 아래는 쪽 전체로 잘라 낸 가로선(200mm)이다
+    assert content_bottom_mm(page, 272) == pytest.approx(200, abs=0.5)
+
+
 def test_room_by_page(tmp_path):
     pdf = tmp_path / "two.pdf"
     doc = pymupdf.open()
