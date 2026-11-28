@@ -29,6 +29,7 @@ MCP 서버 `p2s-hangul`은 스킬의 스크립트를 도구로 내주는 지름�
 
 - Claude Code: 맨 위 `.mcp.json`을 읽는다. 처음 켤 때 한 번 승인 창이 나오면 승인한다. 도구 시간제한 600초는 `.claude/settings.json`에 들어 있다.
 - Codex: `.codex/config.toml`을 읽는다. 이 폴더를 Codex에서 한 번 "신뢰"해야 읽는다(처음 켜면 Codex가 묻는다). 터미널에서는 `codex exec --trust`로도 된다. 신뢰는 사용자 설정 `~/.codex/config.toml`에 이 폴더 한 줄로 남는다. 직접 넣기 싫으면 `pwsh -NoProfile -File setup.ps1 -RegisterCodex`를 실행한다. 이 스위치를 줄 때만 사용자 설정을 고치며, 고치기 전에 `config.toml.bak-날짜시각` 백업을 만든다.
+- Codex는 MCP 도구를 부를 때 승인을 요구할 수 있다. 승인을 묻지 않는 `codex exec`는 이 도구 호출을 거절한다("MCP tool call requires approval"). `codex exec`에는 `--approve-for-me`를 붙이고, 대화창에서는 승인을 물으면 승인한다.
 - 두 프로그램 모두 이 폴더 맨 위에서 켜야 붙는다. 하위 폴더에서 켜면 붙지 않으니 `시작.cmd`로 연다.
 
 ### MCP 다시 연결
@@ -91,7 +92,7 @@ MCP나 스크립트를 고쳤으면 커밋 전에 기본 시험을 돌린다.
 .venv/Scripts/python.exe -X utf8 -m pytest mcp/tests -q
 ```
 
-스크립트에 옵션을 넣거나 바꿨으면 `test_option_sync`가 MCP 도구 정의와 어긋난 곳을 알려 준다. 한글 COM이 필요한 시험은 `P2S_TEST_HANGUL=1`, 브라우저가 필요한 시험은 `P2S_TEST_BROWSER=1`일 때만 돈다.
+스크립트에 옵션을 넣거나 바꿨으면 `test_option_sync`가 MCP 도구 정의와 어긋난 곳을 알려 준다. 한글 COM이 필요한 시험은 `P2S_TEST_HANGUL=1`, 브라우저가 필요한 시험은 `P2S_TEST_BROWSER=1`일 때만 돈다. 미리보기 화면의 자바스크립트 시험은 Node.js(`node`)가 있을 때만 돌고 없으면 건너뛴다. Node.js는 선택 설치다.
 
 ## 외부 스킬
 
