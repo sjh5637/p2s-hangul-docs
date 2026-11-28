@@ -29,12 +29,32 @@ def original_dirs() -> list[Path]:
 
 def is_in_original(path: str | Path) -> bool:
     """어느 작업의 원본/ 안(또는 그 폴더 자신)이면 True. 폴더가 아직 없어도 판단한다."""
-    rel = paths.relative_parts(path, paths.jobs_dir())
-    return rel is not None and len(rel) >= 2 and rel[1] == ORIGINAL
+    target = paths.strip_extended(path)
+    jobs = paths.jobs_dir()
+    # 링크를 따라간 경로와 따라가지 않은 경로 둘 다 본다(원본 자체가 링크여도 걸린다)
+    for resolve in (True, False):
+        rel = paths.relative_parts(target, jobs, resolve)
+        if rel is not None and len(rel) >= 2 and rel[1] == ORIGINAL:
+            return True
+    # 이름이 달라 보여도(UNC, 링크, 짧은 이름) 같은 폴더면 원본이다
+    originals = original_dirs()
+    if not originals:
+        return False
+    absolute = Path(os.path.abspath(target))
+    for ancestor in (absolute, *absolute.parents):
+        if not ancestor.exists():
+            continue
+        for orig in originals:
+            try:
+                if os.path.samefile(ancestor, orig):
+                    return True
+            except OSError:
+                continue
+    return False
 
 
 def check_output(path: str | Path) -> Path:
-    target = Path(path)
+    target = paths.strip_extended(path)
     if is_in_original(target):
         raise GuardError(f"원본 폴더에는 쓰지 않아요: {target}")
     resolved = target.resolve(strict=False)

@@ -44,10 +44,24 @@ def script(rel: str) -> Path:
     return p
 
 
-def norm_parts(path) -> tuple[str, ...]:
+def strip_extended(path) -> Path:
+    """윈도우 확장 접두사를 걷어 낸다: `\\\\?\\C:\\…` -> `C:\\…`, `\\\\?\\UNC\\서버\\…` -> `\\\\서버\\…`."""
+    s = os.fspath(path)
+    if s[:4] in ("\\\\?\\", "\\\\.\\", "//?/", "//./"):
+        rest = s[4:]
+        if rest[:4].upper() in ("UNC\\", "UNC/"):
+            rest = "\\\\" + rest[4:]
+        return Path(rest)
+    return Path(s)
+
+
+def norm_parts(path, resolve: bool = True) -> tuple[str, ...]:
     """비교용 경로 조각. resolve(없는 폴더도 됨) + 대소문자·유니코드 정규화 + 끝의 점·공백 제거.
-    `..`, 슬래시 방향, 대소문자가 달라도 같은 곳이면 같은 값이 나온다."""
-    resolved = Path(path).resolve(strict=False)
+    `..`, 슬래시 방향, 대소문자가 달라도 같은 곳이면 같은 값이 나온다.
+    resolve=False면 링크를 따라가지 않고 절대 경로로만 만든다."""
+    p = strip_extended(path)
+    resolved = p.resolve(strict=False) if resolve else Path(os.path.abspath(p))
+    resolved = strip_extended(resolved)
     parts = []
     for part in resolved.parts:
         part = unicodedata.normalize("NFC", os.path.normcase(part))
@@ -56,9 +70,9 @@ def norm_parts(path) -> tuple[str, ...]:
     return tuple(parts)
 
 
-def relative_parts(path, base) -> tuple[str, ...] | None:
+def relative_parts(path, base, resolve: bool = True) -> tuple[str, ...] | None:
     """path가 base 안(또는 base 자신)이면 base 이후 조각(비교용 정규화본), 아니면 None."""
-    p, b = norm_parts(path), norm_parts(base)
+    p, b = norm_parts(path, resolve), norm_parts(base)
     if p[: len(b)] != b:
         return None
     return p[len(b):]
@@ -69,5 +83,5 @@ def job_of(path: Path) -> str | None:
     rel = relative_parts(path, jobs_dir())
     if rel is None or len(rel) < 2:
         return None
-    resolved = Path(path).resolve(strict=False)
+    resolved = strip_extended(Path(strip_extended(path)).resolve(strict=False))
     return resolved.parts[len(Path(jobs_dir()).resolve(strict=False).parts)]

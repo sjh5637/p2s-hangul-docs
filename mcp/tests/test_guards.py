@@ -190,3 +190,66 @@ def test_cache_write_failure_does_not_raise(kit_tmp, monkeypatch):
     monkeypatch.setattr("p2s_mcp.guards.os.replace", boom)
     assert Snapshot.take().files
     assert list((kit_tmp.runtime / "mcp").glob("*.tmp")) == []
+
+
+def _junction(link, target):
+    import subprocess
+    r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                       capture_output=True, stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        pytest.skip("junction을 만들 수 없어요")
+
+
+def test_refuse_extended_prefix_forms(kit_tmp):
+    p = str(kit_tmp.job / "원본" / "x.hwpx")
+    ext = "\\\\?\\"
+    with pytest.raises(GuardError, match="원본"):
+        check_output(ext + p)
+    assert is_in_original(ext + p)
+    assert paths.job_of(ext + str(kit_tmp.job / "결과" / "a.hwpx")) == "01_시험 작업·가"
+
+
+def test_refuse_unc_admin_share_form(kit_tmp):
+    p = str(kit_tmp.job / "원본" / "x.hwpx")
+    drive, rest = os.path.splitdrive(p)
+    if not drive or drive.startswith("\\\\"):
+        pytest.skip("드라이브 문자 경로가 아니에요")
+    unc = "\\\\localhost\\" + drive[0] + "$" + rest
+    if not os.path.isdir(os.path.dirname(unc)):
+        pytest.skip("관리 공유에 접근할 수 없어요")
+    with pytest.raises(GuardError, match="원본"):
+        check_output(unc)
+
+
+def test_original_is_junction_to_outside(kit_tmp, tmp_path):
+    import shutil
+    real = tmp_path / "밖의 원본"
+    real.mkdir()
+    (real / "양식.hwpx").write_bytes(b"a")
+    job = kit_tmp.jobs / "02_링크 작업"
+    job.mkdir()
+    link = job / "원본"
+    _junction(link, real)
+    try:
+        assert real in original_dirs() or any(os.path.samefile(d, real) for d in original_dirs())
+        with pytest.raises(GuardError, match="원본"):
+            check_output(link / "새.hwpx")
+        with pytest.raises(GuardError, match="원본"):
+            check_output(real / "새.hwpx")  # 링크 대상을 직접 가리켜도 막는다
+        before = Snapshot.take()
+        (real / "양식.hwpx").write_bytes(b"bb")
+        changes = before.diff(Snapshot.take())
+        assert [(c.path.name, c.kind, c.in_original) for c in changes] == [("양식.hwpx", "changed", True)]
+    finally:
+        os.rmdir(link)
+    assert (real / "양식.hwpx").is_file()
+
+
+def test_junction_into_original_is_refused(kit_tmp, tmp_path):
+    link = kit_tmp.job / "결과" / "바로가기"
+    _junction(link, kit_tmp.job / "원본")
+    try:
+        with pytest.raises(GuardError, match="원본"):
+            check_output(link / "새.hwpx")
+    finally:
+        os.rmdir(link)
