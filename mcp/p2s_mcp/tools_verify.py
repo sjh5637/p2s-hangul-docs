@@ -21,6 +21,7 @@ from . import guards, pagefit, paths, preview, runner
 from .com_lock import HangulBusy, hangul_lock
 from .guards import GuardError
 from .results import from_run, logged, sha12
+from .toolkit import TRIMMED_NOTE, input_path, resolve_path, run_kit
 
 VERIFY = "p2s-hwpx-verify/scripts"
 DOCTOR = f"{VERIFY}/hwpx_doctor.py"
@@ -50,7 +51,6 @@ UNCHECKED = "미확인"
 TODO = "바뀐 쪽 그림(pngs)은 직접 열어 보세요"
 STEP_NAMES = {"hangul": "한글로 열기", "render": "쪽 그림", "check_pdf": "글자 검사", "text_diff": "글 대조"}
 HWPX_ONLY = "한글로 여는 검사는 .hwpx만 받아요. .hwp는 먼저 hangul_convert로 .hwpx 복사본을 만들어 주세요"
-TRIMMED_NOTE = "내용이 길어서 일부만 보여요. 전체는 full_output 파일에 있어요"
 _CLEANUP = Path(__file__).with_name("_module_cleanup.py")
 _PNG_NAME = re.compile(r"p\d+\.png", re.IGNORECASE)
 _RENDER_LINE = re.compile(r"page (\d+): content ends at ([\d.]+)% of page height")
@@ -92,27 +92,6 @@ def on_verify_done(job: str, src: Path, result: dict) -> None:
 
 
 # ---- 공통 ----
-
-def _path(value: str) -> Path:
-    """상대 경로는 키트 맨 위 기준으로 푼다(서버를 띄운 위치와 상관없게)."""
-    if paths.is_unsupported_extended(value):
-        raise GuardError(f"이런 형식의 경로는 쓸 수 없어요: {value}")
-    p = paths.strip_extended(value)
-    return (p if p.is_absolute() else paths.kit_root() / p).resolve()
-
-
-def _input(value: str, kinds: tuple[str, ...] = (), wrong_kind: str = "") -> Path:
-    p = _path(value)
-    if not p.is_file():
-        raise FileNotFoundError(f"파일이 없어요: {p}")
-    if kinds and p.suffix.lower() not in kinds:
-        raise ValueError(wrong_kind)
-    return p
-
-
-def _run(rel: str, args, **kwargs) -> runner.RunResult:
-    return runner.run_script(paths.script(rel), [str(a) for a in args], cwd=paths.kit_root(), **kwargs)
-
 
 def _json(text: str):
     """스크립트가 찍은 JSON(전체 또는 마지막 줄). 못 읽으면 None."""
@@ -161,7 +140,7 @@ def _call_hook(hook, *args) -> str | None:
 # ---- 정적 검사 ----
 
 def _doctor(src: Path) -> dict:
-    run = _run(DOCTOR, [src, "--json"], timeout=DOCTOR_TIMEOUT)
+    run = run_kit(DOCTOR, [src, "--json"], timeout=DOCTOR_TIMEOUT)
     data = _json(runner.full_stdout(run))
     items = data.get("items") if isinstance(data, dict) else None
     errors = data.get("errors") if isinstance(data, dict) else None
@@ -280,7 +259,7 @@ def _hangul(mode: str, src: Path) -> dict:
                 started = True  # 시작 훅이 중간에 실패해도 끝 훅은 부른다
                 notes.append(_call_hook(on_verify_start, job, src))
             # 작업 폴더는 hwp.py가 스스로 만든다(이미 있으면 거절한다). 맡기는 곳은 그 폴더 안뿐이다.
-            run = _run(HWP, [mode, src, workdir], owned_dirs=[workdir], timeout=HANGUL_TIMEOUT)
+            run = run_kit(HWP, [mode, src, workdir], owned_dirs=[workdir], timeout=HANGUL_TIMEOUT)
             data = _json(runner.full_stdout(run))
             data = data if isinstance(data, dict) else {}
             cleanup = None
@@ -311,7 +290,7 @@ def _try_hangul(src: Path) -> tuple[dict | None, str | None]:
 def _png_dir(pdf: Path, out_dir: str | None) -> Path:
     """그림 폴더. 주지 않으면 PDF 옆에 새 폴더(png, png_02, png_03, …)."""
     if out_dir:
-        target = _path(out_dir)
+        target = resolve_path(out_dir)
     else:
         target, n = pdf.parent / "png", 1
         while target.exists():
@@ -330,7 +309,7 @@ def _render(pdf: Path, out: Path, zoom: float, hwpx: Path | None) -> dict:
     if out.is_dir() and any(_PNG_NAME.fullmatch(p.name) for p in out.iterdir()):
         return {"ok": False, "summary": f"out_dir로 준 폴더({out})는 이미 그림이 있는 폴더예요. "
                                         "다른 폴더를 주거나 비워 두세요. 비워 두면 PDF 옆에 새 폴더를 만들어요"}
-    run = _run(RENDER, [pdf, out, zoom])
+    run = run_kit(RENDER, [pdf, out, zoom])
     # 쪽 목록은 PDF 쪽수와 실제로 생긴 p<k>.png로 정한다. 출력 줄(잘리지 않은 전체)에서는 쪽 번호별 값만 읽는다.
     ends = {}
     for line in runner.full_stdout(run).splitlines():
@@ -382,7 +361,7 @@ def _check_pdf(pdf: Path, words: list[str], from_page: int, src: Path | None, ve
         args += ["--src", src]
     if verbose:
         args.append("-v")
-    run = _run(CHECK_PDF, args)
+    run = run_kit(CHECK_PDF, args)
     lines = [line.strip() for line in runner.full_stdout(run).splitlines() if line.strip()]
     last = lines[-1] if lines else ""
     passed = run.ok and last == "OK"
@@ -400,7 +379,7 @@ def _check_pdf(pdf: Path, words: list[str], from_page: int, src: Path | None, ve
 
 
 def _text_diff(before: Path, after: Path) -> dict:
-    run = _run(TEXTDIFF, [before, after])
+    run = run_kit(TEXTDIFF, [before, after])
     full = runner.full_stdout(run).strip()
     same = run.ok and full == "글 차이 없음"
     if same:
@@ -421,19 +400,19 @@ def _text_diff(before: Path, after: Path) -> dict:
 @logged("hwpx_doctor")
 def hwpx_doctor(file: Annotated[str, Field(description=".hwpx 파일 경로")]) -> dict:
     """HWPX 파일을 한글로 열기 전에 구조를 검사해요(한글이 못 열었던 실제 원인들). 파일을 만들거나 고친 뒤 가장 먼저 쓰고, "안 열려"·"손상됐대"라는 말을 들었을 때도 써요."""
-    return _doctor(_input(file))
+    return _doctor(input_path(file))
 
 
 @logged("hangul_verify")
 def hangul_verify(file: Annotated[str, Field(description=".hwpx 파일 경로")]) -> dict:
     """사용자 한글과 분리된 숨은 새 한글에서 HWPX 복사본을 열어 쪽수를 세고 PDF·글 파일을 만들어요(사용자가 연 한글은 건드리지 않아요). 끝났다고 말하기 전에 꼭 거치고, 1~5분 걸릴 수 있어요."""
-    return _hangul("verify", _input(file, (".hwpx",), HWPX_ONLY))
+    return _hangul("verify", input_path(file, (".hwpx",), HWPX_ONLY))
 
 
 @logged("hangul_convert")
 def hangul_convert(file: Annotated[str, Field(description=".hwp 파일 경로")]) -> dict:
     """사용자 한글과 분리된 숨은 새 한글에서 .hwp 복사본을 열어 .hwpx로 바꿔요(원본은 그대로, 사용자가 연 한글은 건드리지 않아요). .hwp 문서를 고치거나 검증하기 전에 먼저 써요."""
-    return _hangul("convert", _input(file, (".hwp",), "hangul_convert는 .hwp 파일만 받아요"))
+    return _hangul("convert", input_path(file, (".hwp",), "hangul_convert는 .hwp 파일만 받아요"))
 
 
 @logged("render_pages")
@@ -445,8 +424,8 @@ def render_pages(
     hwpx: Annotated[str | None, Field(description="그 PDF를 만든 .hwpx. 주면 쪽마다 남은 공간(room_mm)도 재요")] = None,
 ) -> list | dict:
     """PDF 쪽을 PNG 그림으로 만들고 쪽마다 내용이 끝나는 위치를 알려 줘요. 바뀐 쪽을 눈으로 볼 때 쓰고, show로 고른 쪽(최대 4쪽)은 그림을 결과에 바로 실어 줘요."""
-    src = _input(pdf)
-    sheet = _input(hwpx) if hwpx else None
+    src = input_path(pdf)
+    sheet = input_path(hwpx) if hwpx else None
     result = _render(src, _png_dir(src, out_dir), zoom, sheet)
     if not result["ok"]:
         return result  # 실패는 다른 도구의 오류처럼 dict 하나로 돌려준다
@@ -478,8 +457,8 @@ def check_pdf(
     verbose: Annotated[bool, Field(description="모든 줄을 위치와 함께 보여 줘요")] = False,
 ) -> dict:
     """한글이 내보낸 PDF에서 1~2글자만 남은 짧은 줄, 검은색이 아닌 글자, 남으면 안 되는 낱말, 낱말 중간 줄바꿈을 찾아요. 최종본을 넘기기 전에 쓰고, 마지막 줄이 OK여야 통과예요."""
-    target = _input(pdf)
-    source = _input(src) if src else None
+    target = input_path(pdf)
+    source = input_path(src) if src else None
     return _check_pdf(target, _check_pdf_args(words, from_page), from_page, source, verbose)
 
 
@@ -489,7 +468,7 @@ def text_diff(
     after: Annotated[str, Field(description="뒤 판 .hwpx")],
 ) -> dict:
     """두 HWPX의 글(표 칸 포함)을 문단 단위로 비교해요. 고치려던 곳만 바뀌었는지, 사용자가 직접 무엇을 고쳤는지 볼 때 써요."""
-    return _text_diff(_input(before), _input(after))
+    return _text_diff(input_path(before), input_path(after))
 
 
 @logged("dump_tables")
@@ -498,7 +477,7 @@ def dump_tables(
     fill: Annotated[bool, Field(description="색칠한 칸의 색도 적어요")] = False,
 ) -> dict:
     """HWPX의 표를 줄·칸 글로 뽑아요(글 없이 색칠한 칸은 ■, 병합으로 가려진 자리는 〃). 한 문서 안 숫자·일정이 서로 맞는지 대조할 때 써요."""
-    run = _run(DUMP_TABLES, [_input(file), *(["--fill"] if fill else [])])
+    run = run_kit(DUMP_TABLES, [input_path(file), *(["--fill"] if fill else [])])
     count = sum(1 for line in runner.full_stdout(run).splitlines() if line.startswith("=== 표"))
     extra = {"tables": count}
     summary = _note_full(run, f"표 {count}개를 뽑았어요" if run.ok else "표를 뽑지 못했어요", extra)
@@ -530,8 +509,8 @@ def verify_all(
 ) -> dict:
     """검증 순서(정적 검사 → 숨은 한글로 열기 → 쪽수 비교 → 쪽 그림 → 글자 검사 → 글 대조)를 한 번에 돌려 보고 모양으로 돌려줘요. 끝났다고 말하기 전에 쓰고, 돌리지 않은 검사는 "미확인"으로 적히며 바뀐 쪽 그림은 직접 열어 봐야 해요."""
     started = time.monotonic()
-    src = _input(file, (".hwpx",), HWPX_ONLY)
-    before = (_input(compare_to, (".hwpx",), "compare_to가 .hwp면 먼저 hangul_convert로 .hwpx 복사본을 만들어 주세요")
+    src = input_path(file, (".hwpx",), HWPX_ONLY)
+    before = (input_path(compare_to, (".hwpx",), "compare_to가 .hwp면 먼저 hangul_convert로 .hwpx 복사본을 만들어 주세요")
               if compare_to else None)
     words = _check_pdf_args(words, from_page)
     report = {"file": str(src), "sha12": sha12(src), "doctor": UNCHECKED, "hangul": UNCHECKED,
