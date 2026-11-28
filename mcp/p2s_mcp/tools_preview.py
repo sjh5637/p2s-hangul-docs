@@ -15,6 +15,8 @@ from . import preview
 from .jobs import resolve_job
 from .results import logged
 
+GROUP = "core"
+
 WAITING = "대기 중"
 JOB_HELP = "작업 번호나 작업 폴더 이름(예: 1, 01, 01_계획서)"
 

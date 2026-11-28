@@ -13,7 +13,7 @@ dependencies = ["mcp>=1.30,<2"]
 packages = ["p2s_mcp"]
 
 [tool.setuptools.package-data]
-p2s_mcp = ["preview_static/*"]
+p2s_mcp = ["preview_static/*", "instructions.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

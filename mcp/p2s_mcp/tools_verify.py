@@ -23,6 +23,8 @@ from .guards import GuardError
 from .results import from_run, logged, sha12
 from .toolkit import TRIMMED_NOTE, input_path, resolve_path, run_kit
 
+GROUP = "core"
+
 VERIFY = "p2s-hwpx-verify/scripts"
 DOCTOR = f"{VERIFY}/hwpx_doctor.py"
 HWP = f"{VERIFY}/hwp.py"

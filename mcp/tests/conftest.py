@@ -34,6 +34,16 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(pytest.mark.skip(reason=f"{env}=1일 때만 돌아요"))
 
 
+@pytest.fixture(autouse=True)
+def housekeeping_calls(monkeypatch):
+    """build_server()가 켤 때 띄우는 정리 스레드를 막고, 몇 번 불렸는지만 센다.
+    그 스레드는 작업 폴더 전체의 해시를 구하므로 시험 중에 진짜 작업/ 폴더를 읽게 된다."""
+    from p2s_mcp import server
+    calls: list[int] = []
+    monkeypatch.setattr(server, "start_housekeeping", lambda: calls.append(1))
+    return calls
+
+
 @pytest.fixture
 def kit_tmp(tmp_path, monkeypatch):
     jobs = tmp_path / "작업"

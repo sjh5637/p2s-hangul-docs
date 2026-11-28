@@ -14,6 +14,8 @@ from . import guards, paths
 from .guards import GuardError
 from .results import logged
 
+GROUP = "core"
+
 # os.startfile이 실행해 버리는 종류(.exe .bat .lnk 등)는 막고, 문서·그림만 연다
 OPENABLE = {".hwpx", ".hwp", ".pdf", ".md", ".txt", ".docx", ".xlsx", ".pptx",
             ".png", ".jpg", ".jpeg", ".gif", ".html", ".htm"}
