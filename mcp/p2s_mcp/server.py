@@ -7,7 +7,7 @@
 
 from mcp.server.fastmcp import FastMCP
 
-from . import jobs, tools_preview, tools_verify
+from . import jobs, tools_docs, tools_preview, tools_verify
 
 
 def build_server() -> FastMCP:
@@ -15,4 +15,5 @@ def build_server() -> FastMCP:
     jobs.register(server)
     tools_verify.register(server)
     tools_preview.register(server)
+    tools_docs.register(server)
     return server
