@@ -16,7 +16,7 @@ description: Use when a user wants to agree on names and locations for HWPX tabl
 
 ## 원본 조사
 
-Python 표준 라이브러리로 동작하는 [scripts/inventory.py](scripts/inventory.py)를 사용할 수 있다.
+Python 표준 라이브러리로 동작하는 [scripts/inventory.py](scripts/inventory.py)를 사용할 수 있다. MCP(`p2s-hangul`)가 연결돼 있으면 `hwpx_inventory`를 쓴다. 없거나 안 맞으면 아래 명령.
 
 ```text
 python <이 스킬 경로>/scripts/inventory.py <원본.hwpx> --output <작업폴더>/문서_구조.json

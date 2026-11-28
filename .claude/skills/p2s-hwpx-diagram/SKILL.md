@@ -9,6 +9,8 @@ description: Use when 한글(HWPX) 문서에 도식·카드·프로젝트 띠·�
 
 도구: `scripts/hwpx_objkit.py`의 `ObjKit`(그림·글상자·문단·그룹·글자/문단 모양 복제·저장). 최소 예는 `scripts/example_demo.py`(둥근 바탕 그림 + 글상자 + 그룹)다. 이 예는 한글 열기와 PDF 확인을 통과했다.
 
+MCP(`p2s-hangul`)가 연결돼 있으면 예제는 `diagram_demo`로, 직접 짠 빌드 스크립트는 `run_build_script`로 돌린다. 없거나 안 맞으면 스크립트를 직접 돌린다.
+
 ## 표로 할까, 개체로 할까
 
 | 지면 | 방식 | 이유 |

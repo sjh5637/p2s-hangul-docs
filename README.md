@@ -18,9 +18,24 @@ pwsh -NoProfile -File setup.ps1
 - `.venv`와 패키지(lxml, pymupdf, pillow, pywin32, pyhwpx)
 - 외부 `hwpx` 스킬(고정 커밋)
 - Codex용 스킬 연결(`.agents/skills`)
+- MCP 서버(`mcp/`) 설치(`pip install -e mcp`)와 연결 상태 확인, 기본 시험 실행
 - 한글 COM 상태 확인
 
 그다음 `시작.cmd`를 더블클릭하면 작업 목록이 나오고, 고른 작업으로 Claude Code가 열린다.
+
+### MCP 연결
+
+MCP 서버 `p2s-hangul`은 스킬의 스크립트를 도구로 내주는 지름길이다. 이 폴더에서 켤 때만 붙고, 다른 폴더의 세션에는 끼어들지 않는다. 연결 설정은 저장소에 들어 있어 따로 등록할 것이 없다.
+
+- Claude Code: 맨 위 `.mcp.json`을 읽는다. 처음 켤 때 한 번 승인 창이 나오면 승인한다. 도구 시간제한 600초는 `.claude/settings.json`에 들어 있다.
+- Codex: `.codex/config.toml`을 읽는다. 이 폴더를 Codex에서 한 번 "신뢰"해야 읽는다(처음 켜면 Codex가 묻는다). 터미널에서는 `codex exec --trust`로도 된다. 신뢰는 사용자 설정 `~/.codex/config.toml`에 이 폴더 한 줄로 남는다. 직접 넣기 싫으면 `pwsh -NoProfile -File setup.ps1 -RegisterCodex`를 실행한다. 이 스위치를 줄 때만 사용자 설정을 고치며, 고치기 전에 `config.toml.bak-날짜시각` 백업을 만든다.
+- 두 프로그램 모두 이 폴더 맨 위에서 켜야 붙는다. 하위 폴더에서 켜면 붙지 않으니 `시작.cmd`로 연다.
+
+### MCP 다시 연결
+
+- MCP 서버 코드나 도구 정의(옵션 이름·옵션 추가)를 고친 뒤에는 다시 연결한다. Claude Code는 `/mcp`에서 `p2s-hangul`을 다시 연결하고, Codex는 새로 켠다.
+- 스크립트 안쪽(검사 규칙, 버그, 결과 문구)만 고쳤으면 다시 연결하지 않아도 다음 호출부터 반영된다.
+- 스크립트가 받는 옵션을 바꿨는데 도구 정의를 안 고쳤으면 `test_option_sync`가 실패해서 알려 준다.
 
 ## 쓰는 법
 
@@ -59,12 +74,24 @@ tools/new-job.ps1      새 작업 폴더 만들기(번호 자동)
 작업/                  작업별 폴더(Git 제외)
 setup.ps1, requirements.txt
 .claude/skills/        p2s-* 스킬(직접 만든 것). hwpx 는 setup 이 받아 옴
+mcp/                   MCP 서버 p2s_mcp(도구·안내·미리보기)와 시험(mcp/tests)
+.mcp.json              Claude Code용 MCP 연결 설정
+.codex/config.toml     Codex용 MCP 연결 설정
 docs/작업분석.md       이 키트를 만든 근거: 무엇을 어디서 가져왔고 무엇을 뺐는지
+docs/MCP_*.md          MCP 설계, 구현 계획, 쓰면서 쌓는 보완 목록
 ```
 
 ## 고치고 올리기
 
 스킬이나 규칙을 고쳤으면 실제 문서로 한 번 써 본 뒤 커밋한다. 커밋 전에 개인정보(학생·교사 실명, 학교명, PC 경로)가 들어가지 않았는지 확인한다.
+
+MCP나 스크립트를 고쳤으면 커밋 전에 기본 시험을 돌린다.
+
+```powershell
+.venv/Scripts/python.exe -X utf8 -m pytest mcp/tests -q
+```
+
+스크립트에 옵션을 넣거나 바꿨으면 `test_option_sync`가 MCP 도구 정의와 어긋난 곳을 알려 준다. 한글 COM이 필요한 시험은 `P2S_TEST_HANGUL=1`, 브라우저가 필요한 시험은 `P2S_TEST_BROWSER=1`일 때만 돈다.
 
 ## 외부 스킬
 

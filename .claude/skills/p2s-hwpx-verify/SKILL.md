@@ -7,6 +7,8 @@ description: Use when 한글(HWPX/HWP) 파일을 만들거나 고친 뒤 "다 �
 
 **핵심:** 한글 파일 작업은 한글로 다시 열어 쪽수를 세고, 바뀐 쪽을 그림으로 직접 본 뒤에만 끝났다고 말한다. 코드가 성공했다는 것, XML이 맞다는 것, PDF 한 장이 괜찮다는 것은 완료의 증거가 아니다.
 
+MCP(`p2s-hangul`)가 연결돼 있으면 아래 "검증 순서" 1~6단계를 `verify_all`로 한 번에 돌린다. 바뀐 쪽 그림을 눈으로 보는 일은 그대로 내 몫이다. 한 단계씩 돌릴 때는 `hwpx_doctor`, `hangul_verify`, `render_pages`, `check_pdf`, `text_diff`를 쓴다. 사용자가 미리보기를 켜 달라고 하면 `preview_open`을 쓴다. 사용자가 미리보기에서 복사해 붙여 준 위치 글을 받으면, 그 판의 한글 파일에서 같은 자리를 찾아 찾은 자리와 지금 글을 먼저 말하고 확인받은 뒤 요청한 만큼만 고친다. MCP가 없거나 안 맞으면 아래 명령을 쓴다.
+
 ```bash
 PY=.venv/Scripts/python.exe          # 저장소 루트에서 setup.ps1 로 만든 것(lxml·pymupdf·pywin32·pyhwpx)
 V=.claude/skills/p2s-hwpx-verify/scripts

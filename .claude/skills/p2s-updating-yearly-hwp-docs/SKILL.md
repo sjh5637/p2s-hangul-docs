@@ -9,6 +9,8 @@ description: Use when 작년 한글 문서(.hwp/.hwpx 신청서·계획서·보�
 
 사실은 근거 자료에서만 가져오고, 바꾼 곳은 사용자가 볼 수 있게 표시하며, 끝나면 한글로 다시 열어 쪽수와 모양을 눈으로 확인한다. 한글 XML 편집 규칙은 `hwpx` 스킬을, 검증은 `p2s-hwpx-verify` 스킬을 따른다.
 
+MCP(`p2s-hangul`)가 연결돼 있으면 `hwpx_outline`, `hwpx_styles`, `mark_edits`, `finalize_black`, `wrap_estimate`를 쓰고, 변환은 `hangul_convert`, 검증은 `verify_all`을 쓴다. 없거나 안 맞으면 아래 명령.
+
 ```bash
 PY=.venv/Scripts/python.exe                          # 저장소 루트(setup.ps1). lxml, pymupdf, 한글 COM
 S=.claude/skills/p2s-updating-yearly-hwp-docs/scripts
