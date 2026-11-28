@@ -253,3 +253,50 @@ def test_junction_into_original_is_refused(kit_tmp, tmp_path):
             check_output(link / "새.hwpx")
     finally:
         os.rmdir(link)
+
+
+def _volume_guid_path(drive: str) -> str | None:
+    import ctypes
+    buf = ctypes.create_unicode_buffer(260)
+    ok = ctypes.windll.kernel32.GetVolumeNameForVolumeMountPointW(drive + "\\", buf, 260)
+    return buf.value if ok else None  # 예: \\?\Volume{GUID}\
+
+
+def test_refuse_volume_guid_form(kit_tmp):
+    p = str(kit_tmp.job / "원본" / "x.hwpx")
+    drive, rest = os.path.splitdrive(p)
+    vol = _volume_guid_path(drive) if drive and not drive.startswith("\\\\") else None
+    if not vol:
+        pytest.skip("볼륨 GUID를 얻을 수 없어요")
+    guid_path = vol + rest.lstrip("\\")
+    assert os.path.exists(os.path.dirname(guid_path))  # 진짜로 같은 곳을 가리키는지 확인
+    with pytest.raises(GuardError):
+        check_output(guid_path)
+    assert is_in_original(guid_path)  # 형식을 몰라도 같은 폴더 비교로 걸린다
+
+
+def test_refuse_device_name_form_without_drive(tmp_path):
+    with pytest.raises(GuardError, match="형식"):
+        check_output("\\\\?\\GLOBALROOT\\Device\\x\\새.hwpx")
+
+
+def test_dot_prefix_with_drive_still_works(tmp_path):
+    out = check_output("\\\\.\\" + str(tmp_path / "새.hwpx"))
+    assert out.name == "새.hwpx"
+
+
+def test_refuse_unc_when_original_folder_missing(kit_tmp):
+    job = kit_tmp.jobs / "02_원본없음"
+    job.mkdir()
+    p = str(job / "원본" / "x.hwpx")
+    drive, rest = os.path.splitdrive(p)
+    if not drive or drive.startswith("\\\\"):
+        pytest.skip("드라이브 문자 경로가 아니에요")
+    unc = "\\\\localhost\\" + drive[0] + "$" + rest
+    if not os.path.isdir(os.path.dirname(os.path.dirname(unc))):
+        pytest.skip("관리 공유에 접근할 수 없어요")
+    assert not (job / "원본").exists()
+    with pytest.raises(GuardError, match="원본"):
+        check_output(unc)
+    assert is_in_original(unc)
+    assert not is_in_original("\\\\localhost\\" + drive[0] + "$" + os.path.splitdrive(str(job / "결과" / "x.hwpx"))[1])

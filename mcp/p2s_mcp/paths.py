@@ -44,15 +44,32 @@ def script(rel: str) -> Path:
     return p
 
 
+_EXT_PREFIXES = ("\\\\?\\", "\\\\.\\", "//?/", "//./")
+
+
 def strip_extended(path) -> Path:
-    """윈도우 확장 접두사를 걷어 낸다: `\\\\?\\C:\\…` -> `C:\\…`, `\\\\?\\UNC\\서버\\…` -> `\\\\서버\\…`."""
+    """윈도우 확장 접두사(역슬래시 둘, 물음표, 역슬래시)를 걷어 내고 드라이브 문자 경로나 UNC 경로로 바꾼다.
+    드라이브 문자나 UNC가 아닌 형식(볼륨 GUID, 장치 이름 등)은 그대로 둔다."""
     s = os.fspath(path)
-    if s[:4] in ("\\\\?\\", "\\\\.\\", "//?/", "//./"):
+    if s[:4] in _EXT_PREFIXES:
         rest = s[4:]
         if rest[:4].upper() in ("UNC\\", "UNC/"):
-            rest = "\\\\" + rest[4:]
-        return Path(rest)
+            return Path("\\\\" + rest[4:])
+        if rest[1:2] == ":":
+            return Path(rest)
     return Path(s)
+
+
+def is_unsupported_extended(path) -> bool:
+    """확장 접두사가 붙었는데 드라이브 문자나 UNC로 풀 수 없는 경로(볼륨 GUID, 장치 이름 등)."""
+    s = os.fspath(path)
+    return s[:4] in _EXT_PREFIXES and strip_extended(s) == Path(s)
+
+
+def norm_part(part: str) -> str:
+    """경로 조각 하나의 비교용 값."""
+    part = unicodedata.normalize("NFC", os.path.normcase(part))
+    return part.rstrip(". ") or part  # 윈도우는 "원본."·"원본 "을 "원본"으로 본다
 
 
 def norm_parts(path, resolve: bool = True) -> tuple[str, ...]:
@@ -62,12 +79,7 @@ def norm_parts(path, resolve: bool = True) -> tuple[str, ...]:
     p = strip_extended(path)
     resolved = p.resolve(strict=False) if resolve else Path(os.path.abspath(p))
     resolved = strip_extended(resolved)
-    parts = []
-    for part in resolved.parts:
-        part = unicodedata.normalize("NFC", os.path.normcase(part))
-        stripped = part.rstrip(". ")  # 윈도우는 "원본."·"원본 "을 "원본"으로 본다
-        parts.append(stripped or part)
-    return tuple(parts)
+    return tuple(norm_part(part) for part in resolved.parts)
 
 
 def relative_parts(path, base, resolve: bool = True) -> tuple[str, ...] | None:

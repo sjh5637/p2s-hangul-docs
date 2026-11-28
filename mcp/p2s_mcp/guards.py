@@ -38,8 +38,6 @@ def is_in_original(path: str | Path) -> bool:
             return True
     # 이름이 달라 보여도(UNC, 링크, 짧은 이름) 같은 폴더면 원본이다
     originals = original_dirs()
-    if not originals:
-        return False
     absolute = Path(os.path.abspath(target))
     for ancestor in (absolute, *absolute.parents):
         if not ancestor.exists():
@@ -50,10 +48,20 @@ def is_in_original(path: str | Path) -> bool:
                     return True
             except OSError:
                 continue
+        # 원본 폴더가 아직 없어도, 작업 폴더 묶음과 같은 곳을 지나면 그 아래 조각으로 판단한다
+        try:
+            if os.path.samefile(ancestor, jobs):
+                rel = absolute.relative_to(ancestor).parts
+                if len(rel) >= 2 and paths.norm_part(rel[1]) == ORIGINAL:
+                    return True
+        except (OSError, ValueError):
+            continue
     return False
 
 
 def check_output(path: str | Path) -> Path:
+    if paths.is_unsupported_extended(path):
+        raise GuardError(f"이런 형식의 경로는 쓸 수 없어요: {path}")
     target = paths.strip_extended(path)
     if is_in_original(target):
         raise GuardError(f"원본 폴더에는 쓰지 않아요: {target}")
