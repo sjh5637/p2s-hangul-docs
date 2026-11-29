@@ -21,3 +21,5 @@
 | 2026-11-28 | verify_all(Codex) | codex exec(승인 정책 never)에서 MCP 도구 호출이 'requires approval'로 거절됨 | codex exec --approve-for-me로 한 번 돌림. 읽기만 하는 도구에 readOnlyHint 표시를 달면 승인 없이 되는지 확인할 것 | - |  |
 | 2026-11-28 | hangul_convert, verify_all | 바꾼 파일 이름이 늘 converted.hwpx라 그 파일을 검증하면 작업 폴더가 converted_vrNN으로 생겨 어느 문서인지 안 보임 | 그대로 둠(원래 이름을 넣은 새 이름을 쓸지 정할 것) | - |  |
 | 2026-11-28 | review_improvements | check_pdf·verify_all이 확인할 곳을 찾아 ok=false를 내면 사용 기록에 실패로 남아 '자주 실패해요'로 제안됨. 도구가 못 돈 것과 찾은 것이 섞임 | 받아들이기 시험에서는 결과 summary로 구분함 | - |  |
+| 2026-11-29 | mark_edits / hwpx_edit | 빈 서식 칸을 채우면서 새 글만 파랗게 할 수 없음(mark_edits는 이미 있는 글을 바꿀 때만 됨). 1칸짜리 큰 표에 안내 문단 대신 개조식 문단 여러 개를 넣거나, 칸에 줄을 하나 더하거나, 표의 '글자처럼 취급'을 꺼서 쪽 경계에서 나누는 도구가 없음 | zipfile+lxml 스크립트로 칸을 찾아 파란 글자 모양을 복제해 넣고, 템플릿 문단을 복사해 늘리고, treatAsChar=0으로 바꿈. 그 뒤 verify_all로 확인 | .runtime/hwp/(작업 05)/fill_v1.py |  |
+| 2026-11-29 | preview_open | 결과 파일이 여러 개인 작업(문서 세 종류)에서 미리보기는 마지막으로 검증한 파일 하나만 보여 줌. 다른 파일을 보려면 그 파일을 다시 검증해야 함 | 보여 줄 파일을 verify_all로 다시 돌려 미리보기를 바꾸고, preview_status 둘째 줄에 지금 보이는 파일을 적음 | - |  |
