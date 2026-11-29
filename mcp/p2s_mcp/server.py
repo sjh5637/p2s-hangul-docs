@@ -49,11 +49,14 @@ def quiet_pymupdf() -> None:
     """PyMuPDF는 고장 난 PDF를 읽을 때 "MuPDF error: …"를 기본으로 sys.stdout에 찍는다. 서버는 프로세스 안에서
     PDF를 읽으므로(쪽수, 남은 공간, 미리보기) 그 말을 stderr(fd 2)로 돌린다. 서버 stdout은 MCP 통로다.
     환경 변수(PYMUPDF_MESSAGE)로 하지 않는다: 하위 프로세스로 도는 키트 스크립트는 명령줄 때와 같게 둔다.
-    stderr가 없는 프로세스면 버린다(stdout으로 두지는 않는다)."""
+    stderr가 없는 프로세스면 버린다(stdout으로 두지는 않는다).
+    PyMuPDF 2.x는 레이아웃 분석기가 없으면 find_tables 첫 호출 때 설치 권유를 print(= stdout)로 찍는다. 그것도 끈다."""
     try:
         pymupdf.set_messages(fd=2)
     except OSError:
         pymupdf.set_messages(path=os.devnull)
+    if hasattr(pymupdf, "no_recommend_layout"):
+        pymupdf.no_recommend_layout()
 
 
 def build_server(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> FastMCP:
