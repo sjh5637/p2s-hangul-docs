@@ -16,7 +16,7 @@ from .jobs import resolve_job
 from .preview_layout import MM, assign_doc_numbers, hwpx_table_heads, page_layout
 
 KEEP = 10
-ZOOM = 1.6
+ZOOM = 3.2  # 쪽 그림 정밀도. 미리보기에서 250% 안팎까지 확대해도 칸 안 작은 글자가 또렷하다
 STATIC_DIR = Path(__file__).parent / "preview_static"
 STATIC_FILES = ("index.html", "app.js")
 

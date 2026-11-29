@@ -126,6 +126,35 @@ function elapsedText(since, now) {
   return m ? `(${m}분 ${r}초째)` : `(${r}초째)`;
 }
 
+// ---- 확대 계산(문서 없이 돈다) ----
+// 배율 100% = 실제 종이 크기(화면 96dpi 기준). 단계 없이 아무 배율이나 된다
+
+const Z_MIN = 20, Z_MAX = 600;  // %
+const PX_PER_MM = 96 / 25.4;
+
+function clampPct(v) { return Math.min(Z_MAX, Math.max(Z_MIN, v)); }
+
+function pctToPx(pct, wmm) { return (wmm || 210) * PX_PER_MM * pct / 100; }
+
+function pxToPct(px, wmm) { return px / ((wmm || 210) * PX_PER_MM) * 100; }
+
+// 가로 맞춤: 쪽 그림이 쓸 수 있는 너비 전부. 세로 맞춤: 쪽 하나가 화면 높이에 다 들어가는 너비
+function fitWidthPx(availW) { return Math.max(50, availW); }
+
+function fitHeightPx(availH, wmm, hmm) { return Math.max(50, availH * (wmm || 210) / (hmm || 297)); }
+
+// 배율 칸에 적은 글("150%", " 87.5 ")을 숫자로. 숫자가 없으면 null
+function parsePct(s) {
+  const m = String(s == null ? '' : s).replace(',', '.').match(/\d+(\.\d+)?/);
+  return m ? clampPct(parseFloat(m[0])) : null;
+}
+
+// Ctrl+휠 한 번에 곱할 값. 마우스 휠 한 칸(100)이면 약 1.16배, 터치패드는 작은 값이 자주 와서 부드럽게 바뀐다
+function wheelFactor(deltaY, deltaMode) {
+  const d = deltaMode === 1 ? deltaY * 33 : deltaMode === 2 ? deltaY * 400 : deltaY;
+  return Math.exp(-d * 0.0015);
+}
+
 // ---- 화면 ----
 
 let S = null;          // 지금 그린 상태
@@ -146,6 +175,133 @@ function box(b) {
 }
 
 function hasPages() { return !!(S && S.pub_seq && S.pages.length); }
+
+// ---- 확대 ----
+// Z.mode: auto(처음 모양, 두 쪽씩) · width(가로 맞춤) · height(세로 맞춤) · free(배율 Z.pct)
+// 맞춤은 창 크기가 바뀌거나 요소 목록을 여닫으면 다시 맞춘다. 고른 칸·끌기는 비율로 그려져 있어 배율과 상관없다
+
+const FIG_EXTRA = 16;   // figure 안쪽 여백 6px×2 + 테두리 2px×2
+const ZOOM_KEY = 'p2s-preview-zoom';
+let Z = { mode: 'auto', pct: null };
+
+function firstPage() { return S && S.pages && S.pages[0] ? S.pages[0] : { w_mm: 210, h_mm: 297 }; }
+
+function headerBottom() { return document.querySelector('header').getBoundingClientRect().bottom; }
+
+function availWidth() {
+  const cs = getComputedStyle($('pages'));
+  return document.documentElement.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - FIG_EXTRA;
+}
+
+function availHeight() {
+  const cap = document.querySelector('figcaption');
+  const capH = cap ? cap.getBoundingClientRect().height : 22;
+  return window.innerHeight - document.querySelector('header').getBoundingClientRect().height
+    - 16 - 12 - FIG_EXTRA - capH;  // main 위 여백 16, 아래 숨 12
+}
+
+function imgPx() {
+  const im = document.querySelector('.wrap img');
+  const w = im ? im.getBoundingClientRect().width : 0;
+  return w > 0 ? w : null;
+}
+
+function currentPct() {
+  if (Z.mode === 'free') return Z.pct;
+  const w = imgPx();
+  return w ? pxToPct(w, firstPage().w_mm) : 80;
+}
+
+function viewCenter() {
+  const h = headerBottom();
+  return { x: document.documentElement.clientWidth / 2, y: (h + window.innerHeight) / 2 };
+}
+
+// 확대 전후로 같은 자리가 화면의 같은 곳에 남게: 그 점이 든 쪽(없으면 가장 가까운 쪽)과 쪽 안 비율을 기억한다
+function anchorOf(pt) {
+  let w = null, best = Infinity;
+  document.querySelectorAll('.wrap').forEach(x => {
+    const r = x.getBoundingClientRect();
+    const d = Math.hypot(Math.max(r.left - pt.x, 0, pt.x - r.right), Math.max(r.top - pt.y, 0, pt.y - r.bottom));
+    if (d < best) { best = d; w = x; }
+  });
+  if (!w) return null;
+  const r = w.getBoundingClientRect();
+  return { w: w, pt: pt, fx: (pt.x - r.left) / r.width, fy: (pt.y - r.top) / r.height };
+}
+
+function restoreAnchor(a) {
+  const r = a.w.getBoundingClientRect();
+  window.scrollBy(r.left + a.fx * r.width - a.pt.x, r.top + a.fy * r.height - a.pt.y);
+}
+
+function saveZoom() {
+  try { localStorage.setItem(ZOOM_KEY, JSON.stringify(Z)); } catch (e) { /* 저장이 막혀도 화면은 그대로 */ }
+}
+
+function loadZoom() {
+  try {
+    const z = JSON.parse(localStorage.getItem(ZOOM_KEY) || 'null');
+    if (z && ['auto', 'width', 'height', 'free'].indexOf(z.mode) >= 0) {
+      Z = { mode: z.mode, pct: z.mode === 'free' ? clampPct(Number(z.pct) || 100) : null };
+    }
+  } catch (e) { /* 처음 모양으로 */ }
+}
+
+function showZoom() {
+  const z = $('zpct');
+  if (document.activeElement !== z) {
+    const w = imgPx();
+    const pct = Z.mode === 'free' ? Z.pct : (w ? pxToPct(w, firstPage().w_mm) : null);
+    z.value = pct == null ? '' : Math.round(pct) + '%';
+  }
+  $('fitw').classList.toggle('on', Z.mode === 'width');
+  $('fith').classList.toggle('on', Z.mode === 'height');
+}
+
+function applyZoom(anchor) {
+  const p = firstPage();
+  let px = null;
+  if (Z.mode === 'width') px = fitWidthPx(availWidth());
+  else if (Z.mode === 'height') px = fitHeightPx(availHeight(), p.w_mm, p.h_mm);
+  else if (Z.mode === 'free') px = pctToPx(Z.pct, p.w_mm);
+  const keep = anchor ? anchorOf(anchor) : null;
+  document.body.classList.toggle('zauto', Z.mode === 'auto');
+  if (px == null) document.body.style.removeProperty('--fw');
+  else document.body.style.setProperty('--fw', Math.round(px + FIG_EXTRA) + 'px');
+  if (keep) restoreAnchor(keep);
+  showZoom();
+  saveZoom();
+}
+
+function setZoom(mode, pct, anchor) {
+  Z = { mode: mode, pct: mode === 'free' ? clampPct(pct) : null };
+  applyZoom(anchor || viewCenter());
+}
+
+// 세로 맞춤 뒤에는 보던 쪽의 위 끝을 머리띠 바로 아래로 올려 한 쪽이 통째로 보이게 한다
+function fitHeight() {
+  const a = anchorOf(viewCenter());
+  setZoom('height');
+  if (a) window.scrollBy(0, a.w.closest('figure').getBoundingClientRect().top - headerBottom() - 8);
+}
+
+function refit() { if (Z.mode === 'width' || Z.mode === 'height') applyZoom(viewCenter()); }
+
+function onWheel(e) {
+  if (!e.ctrlKey) return;  // Ctrl 없는 휠은 평소처럼 쪽을 넘긴다
+  e.preventDefault();       // 브라우저 전체 확대 대신 쪽만 확대
+  setZoom('free', currentPct() * wheelFactor(e.deltaY, e.deltaMode), { x: e.clientX, y: e.clientY });
+}
+
+function onKey(e) {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.key === '+' || e.key === '=') setZoom('free', currentPct() * 1.2);
+  else if (e.key === '-') setZoom('free', currentPct() / 1.2);
+  else if (e.key === '0') setZoom('free', 100);
+  else return;
+  e.preventDefault();
+}
 
 function showNow() {
   setText('status', (S && S.status) || '대기 중');
@@ -330,7 +486,7 @@ function renderPages() {
     return;
   }
   let left = S.pages.length;
-  const release = () => { main.style.minHeight = ''; };
+  const release = () => { main.style.minHeight = ''; showZoom(); };
   const onImg = () => { left -= 1; if (left <= 0) release(); };
   S.pages.forEach((p, i) => main.appendChild(buildPage(p, (S.marks || [])[i] || '', onImg)));
   setTimeout(release, 5000);
@@ -419,6 +575,7 @@ function onState(s) {
     S = s;
     showNow();
     showInfo();
+    applyZoom(null);  // 새 판의 쪽 크기로 배율을 다시 잡는다(보던 자리는 renderPages가 지킨다)
     renderPages();
     buildPanel(panelPage);
     shownPub = pub;
@@ -482,12 +639,26 @@ function poll() {
 }
 
 function start() {
-  $('zoombtn').onclick = () => {
-    document.body.classList.toggle('zoom');
-    setText('zoombtn', document.body.classList.contains('zoom') ? '작게 보기' : '크게 보기');
-  };
-  $('listbtn').onclick = () => document.body.classList.toggle('panel');
-  $('pclose').onclick = () => document.body.classList.remove('panel');
+  loadZoom();
+  applyZoom(null);
+  $('fitw').onclick = () => setZoom('width');
+  $('fith').onclick = fitHeight;
+  $('zin').onclick = () => setZoom('free', currentPct() * 1.2);
+  $('zout').onclick = () => setZoom('free', currentPct() / 1.2);
+  $('zpct').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const v = parsePct($('zpct').value);
+    $('zpct').blur();
+    if (v != null) setZoom('free', v);
+    else showZoom();
+  });
+  $('zpct').addEventListener('blur', showZoom);
+  $('zpct').addEventListener('focus', () => $('zpct').select());
+  window.addEventListener('wheel', onWheel, { passive: false });
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('resize', refit);
+  $('listbtn').onclick = () => { document.body.classList.toggle('panel'); refit(); };
+  $('pclose').onclick = () => { document.body.classList.remove('panel'); refit(); };
   $('recopy').onclick = () => { if (lastText) copyText(lastText); };
   window.addEventListener('mousemove', onMove);
   window.addEventListener('mouseup', onUp);

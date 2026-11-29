@@ -167,6 +167,74 @@ def test_drag_text_is_capped_and_sorted(tmp_path):
     assert body.startswith("낱말000\n낱말001\n") and body.endswith("…") and len(body) == 601
 
 
+def test_zoom_math(tmp_path):
+    """배율 100% = 실제 종이 크기(96dpi). 맞춤·배율 칸·Ctrl+휠 계산은 단계 없이 아무 값이나 된다."""
+    r = _node_eval({"seq": 1, "pages": []}, """[
+        Math.round(pctToPx(100, 210)), Math.round(pxToPct(pctToPx(137, 210), 210)), clampPct(5), clampPct(900),
+        Math.round(fitHeightPx(891, 210, 297)), fitWidthPx(1000), fitWidthPx(-5),
+        parsePct('150%'), parsePct(' 87.5 '), parsePct('87,5'), parsePct('abc'), parsePct(null),
+        wheelFactor(-100, 0) > 1, wheelFactor(100, 0) < 1, Math.round(wheelFactor(-100, 0) * wheelFactor(100, 0) * 1000),
+        wheelFactor(-3, 1) > 1,
+    ]""", tmp_path)
+    assert r == [794, 137, 20, 600, 630, 1000, 50, 150, 87.5, 87.5, None, None, True, True, 1000, True]
+
+
+ZOOM_HARNESS = """<script>
+// 시험용: 가로 맞춤·세로 맞춤·배율 칸·Ctrl+휠·+ 버튼을 차례로 눌러 쪽 그림 크기를 #result에 적는다
+setTimeout(() => {
+  const img = () => document.querySelector('.wrap img').getBoundingClientRect();
+  const z = document.getElementById('zpct'), out = {};
+  out.autoPct = z.value;
+  document.getElementById('fitw').click();
+  out.fitw = [Math.round(img().width), Math.round(availWidth()), document.getElementById('fitw').className];
+  document.getElementById('fith').click();
+  out.fith = [Math.round(img().height), Math.round(availHeight()), Math.round(img().top - headerBottom()),
+              document.getElementById('fith').className, document.getElementById('fitw').className];
+  z.value = '200';
+  z.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  out.typed = [Math.round(img().width), Math.round(pctToPx(200, firstPage().w_mm)), z.value,
+               document.getElementById('fith').className];
+  const before = img().width;
+  const wheel = new WheelEvent('wheel', {deltaY: -100, ctrlKey: true, clientX: 200, clientY: 300, cancelable: true});
+  window.dispatchEvent(wheel);
+  out.wheel = [img().width > before, wheel.defaultPrevented];
+  const w2 = img().width;
+  window.dispatchEvent(new WheelEvent('wheel', {deltaY: 100, cancelable: true}));  // Ctrl 없는 휠은 확대하지 않는다
+  out.plainWheel = img().width === w2;
+  document.getElementById('zin').click();
+  out.plus = Math.round(img().width / w2 * 100);
+  const sel = document.querySelector('.el.cell').getBoundingClientRect(), pic = img();
+  out.cellInside = sel.left >= pic.left && sel.right <= pic.right;  // 고르기 칸이 그림과 함께 커진다
+  const r = document.createElement('pre'); r.id = 'result'; r.textContent = JSON.stringify(out);
+  document.body.appendChild(r);
+}, 1500);
+</script>
+</body>"""
+
+
+@pytest.mark.browser
+def test_zoom_fit_and_free_in_browser(kit_tmp, sample_pdf, sample_hwpx):
+    publish("01", sample_pdf, sample_hwpx, "v1", "시험")
+    page = preview_dir("01") / "index.html"
+    harness = page.with_name("harness.html")
+    harness.write_text(page.read_text(encoding="utf-8").replace("</body>", ZOOM_HARNESS), encoding="utf-8")
+    console = []
+    dom = edge_dump_dom(harness, console)
+    m = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
+    assert m, (console, dom[-1500:])
+    r = json.loads(html.unescape(m.group(1)))
+    assert r["autoPct"].endswith("%")
+    w, avail, cls = r["fitw"]
+    assert abs(w - avail) <= 1 and cls == "on"
+    h, avail_h, gap, fith_cls, fitw_cls = r["fith"]
+    assert abs(h - avail_h) <= 1 and 0 <= gap <= 30 and fith_cls == "on" and fitw_cls == ""
+    tw, want, label, fith_after = r["typed"]
+    assert abs(tw - want) <= 1 and label == "200%" and fith_after == ""
+    assert r["wheel"] == [True, True] and r["plainWheel"] is True
+    assert r["plus"] == 120 and r["cellInside"] is True
+    assert console == []
+
+
 def test_elapsed_text(tmp_path):
     st = {"seq": 1, "pages": []}
     assert _node_eval(st, "[elapsedText(0, 5400), elapsedText(0, 80000), elapsedText(1000, 0)]",

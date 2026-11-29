@@ -8,7 +8,7 @@
           --warn:#b45309; --warnbg:#fef3c7; --now:#065f46; --nowbg:#d1fae5; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font-family:"Malgun Gothic","맑은 고딕",sans-serif; }
-  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line); }
+  header { position:sticky; top:0; left:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line); }
   #now { background:var(--nowbg); color:var(--now); padding:7px 16px; font-size:14px; display:flex; flex-direction:column; gap:2px; }
   #now b { font-weight:700; margin-right:6px; }
   #note { font-size:13px; }
@@ -20,14 +20,18 @@
   #count.warn { color:var(--warn); background:var(--warnbg); padding:1px 8px; border-radius:6px; font-weight:700; }
   #changed { font-size:14px; color:var(--hit); font-weight:700; }
   #help { font-size:13px; color:var(--sub); margin-left:auto; }
-  #zoombtn { font:inherit; font-size:13px; border:1px solid var(--line); background:#fff; border-radius:6px; padding:3px 10px; cursor:pointer; }
+  #zoombar { display:inline-flex; align-items:center; gap:4px; }
+  #zoombar button { font:inherit; font-size:13px; border:1px solid var(--line); background:#fff; border-radius:6px; padding:3px 10px; cursor:pointer; }
+  #zoombar button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  #zoombar #zout, #zoombar #zin { padding:3px 9px; font-weight:700; }
+  #zpct { font:inherit; font-size:13px; width:58px; text-align:center; border:1px solid var(--line); border-radius:6px; padding:3px 4px; }
   #flash { position:fixed; right:16px; top:96px; background:var(--hit); color:#fff; padding:8px 14px;
            border-radius:8px; font-size:14px; opacity:0; transition:opacity .4s; z-index:8; pointer-events:none; }
   #flash.on { opacity:1; }
   main { display:flex; flex-wrap:wrap; gap:16px; padding:16px 16px 140px; align-items:flex-start; }
   #empty { margin:24px 8px; color:var(--sub); font-size:15px; }
-  figure { margin:0; background:var(--card); border:2px solid var(--line); border-radius:6px; padding:6px; width:min(47vw, 640px); }
-  body.zoom figure { width:min(96vw, 1150px); }
+  /* 쪽 너비는 확대 막대가 --fw로 정한다. 정하기 전(처음 모양)에는 두 쪽씩 보인다 */
+  figure { margin:0; background:var(--card); border:2px solid var(--line); border-radius:6px; padding:6px; width:var(--fw, min(47vw, 640px)); flex:none; }
   figure.changed { border-color:var(--hit); }
   figure.new { border-color:var(--warn); }
   .wrap { position:relative; user-select:none; cursor:crosshair; }
@@ -81,7 +85,7 @@
   details > summary { list-style:none; }
   details > summary::-webkit-details-marker { display:none; }
   .tog { color:var(--sub); font-size:12px; padding:0 12px 4px 28px; cursor:pointer; }
-  @media (max-width:700px) { figure { width:100%; } #help { margin-left:0; } #panel { width:100%; } body.panel main { padding-right:16px; } }
+  @media (max-width:700px) { body.zauto figure { width:100%; } #help { margin-left:0; } #panel { width:100%; } body.panel main { padding-right:16px; } }
 </style></head>
 <body>
 <header>
@@ -92,8 +96,14 @@
   <div id="info">
     <span id="ver"></span><span id="title"></span><span id="time"></span>
     <span id="count"></span><span id="changed"></span>
-    <span id="help">누르면 칸·줄·그림, 두 번 누르면 표 전체, 끌면 영역을 복사해요 → 대화창에 붙여 넣기</span>
-    <button id="zoombtn" type="button">크게 보기</button>
+    <span id="help">누르면 칸·줄·그림, 두 번 누르면 표 전체, 끌면 영역을 복사해요 → 대화창에 붙여 넣기 · Ctrl+휠로 확대</span>
+    <span id="zoombar">
+      <button id="fith" type="button" title="한 쪽 전체가 화면 높이에 들어가게">세로 맞춤</button>
+      <button id="fitw" type="button" title="한 쪽이 화면 너비에 꽉 차게">가로 맞춤</button>
+      <button id="zout" type="button" title="작게 (Ctrl+휠, Ctrl+−)">−</button>
+      <input id="zpct" type="text" inputmode="decimal" autocomplete="off" title="배율을 적고 Enter (실제 종이 크기 = 100%)">
+      <button id="zin" type="button" title="크게 (Ctrl+휠, Ctrl++)">+</button>
+    </span>
     <button id="listbtn" type="button">요소 목록</button>
   </div>
 </header>
