@@ -50,11 +50,13 @@
   figure.new .badge { color:var(--warn); }
   #tip { position:fixed; z-index:6; pointer-events:none; background:#111827; color:#fff; font-size:12px; padding:3px 7px; border-radius:5px; display:none; white-space:nowrap; }
   #tray { position:fixed; left:16px; right:16px; bottom:12px; z-index:6; background:#111827; color:#f9fafb; border-radius:10px;
-          padding:10px 14px; font-size:13px; box-shadow:0 6px 20px rgba(0,0,0,.25); display:none; }
+          padding:10px 44px 10px 14px; font-size:13px; box-shadow:0 6px 20px rgba(0,0,0,.25); display:none; }
   #tray pre { margin:6px 0 0; white-space:pre-wrap; font-family:inherit; max-height:90px; overflow:auto; color:#e5e7eb; user-select:text; }
   #tray .ok { color:#6ee7b7; font-weight:700; }
   #tray .no { color:#fcd34d; font-weight:700; }
   #tray button { font:inherit; font-size:12px; margin-left:8px; border:0; border-radius:5px; padding:2px 8px; cursor:pointer; }
+  #tray #trayclose { position:absolute; top:6px; right:8px; margin:0; background:none; color:#9ca3af; font-size:18px; line-height:1; padding:2px 6px; }
+  #tray #trayclose:hover { color:#fff; background:#374151; }
   .tbl { position:absolute; pointer-events:none; border-radius:2px; }
   .tbl.sel, .tbl.hl { outline:3px solid var(--hit); background:var(--hitbg); }
   .el.hl { outline:2px solid var(--hit); background:var(--hitbg); }
@@ -115,6 +117,6 @@
 <div id="flash">새 판이 나왔어요</div>
 <main id="pages"><p id="empty">아직 확인한 판이 없어요</p></main>
 <div id="tip"></div>
-<div id="tray"><span class="ok" id="trayhead">복사했어요</span> <span id="traysub"></span><button id="recopy" type="button">다시 복사</button><pre id="traytext"></pre></div>
+<div id="tray"><span class="ok" id="trayhead">복사했어요</span> <span id="traysub"></span><button id="recopy" type="button">다시 복사</button><button id="trayclose" type="button" title="닫기 (고른 표시도 지워요)" aria-label="닫기">✕</button><pre id="traytext"></pre></div>
 <script src="app.js"></script>
 </body></html>

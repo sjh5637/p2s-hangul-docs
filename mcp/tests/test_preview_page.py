@@ -323,6 +323,57 @@ def test_click_drag_double_click_and_list_copy_in_browser(kit_tmp, sample_pdf, s
     assert console == []
 
 
+CLOSE_HARNESS = """<script>
+// 시험용: 칸을 누르고·영역을 끈 뒤 띠의 X를 눌러 띠가 꺼지고 고른 표시가 지워지는지 #result에 적는다
+Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: () => Promise.resolve()}});
+const at = (el, dx, dy) => { el.scrollIntoView({block: 'center'}); const r = el.getBoundingClientRect();
+  return {x: r.left + r.width * dx, y: r.top + r.height * dy}; };
+const ev = (target, type, p) => target.dispatchEvent(new MouseEvent(type, {bubbles: true, button: 0,
+  clientX: p.x, clientY: p.y}));
+const look = () => ({tray: getComputedStyle(document.getElementById('tray')).display,
+                     sel: document.querySelectorAll('.sel').length, wsel: document.querySelectorAll('.wsel').length});
+const out = {};
+const steps = [
+  () => { const cell = document.querySelector('.el.cell'), c = at(cell, .5, .5);
+          ev(cell.parentElement, 'mousedown', c); ev(cell.parentElement, 'mouseup', c); },
+  () => { out.clicked = look(); document.getElementById('trayclose').click(); },
+  () => { out.closed1 = look();
+          const t = document.querySelector('.tbl'), a = at(t, .01, .01), b = at(t, .99, .99);
+          ev(t.parentElement, 'mousedown', a); ev(window, 'mousemove', b); ev(window, 'mouseup', b); },
+  () => { out.dragged = look(); document.getElementById('trayclose').click(); },
+  () => { out.closed2 = look(); },
+];
+const run = i => {
+  if (i === steps.length) {
+    const r = document.createElement('pre'); r.id = 'result'; r.textContent = JSON.stringify(out);
+    document.body.appendChild(r);
+    return;
+  }
+  steps[i](); setTimeout(() => run(i + 1), 200);
+};
+setTimeout(() => run(0), 1500);
+</script>
+</body>"""
+
+
+@pytest.mark.browser
+def test_tray_close_button_hides_tray_and_clears_selection_in_browser(kit_tmp, sample_pdf, sample_hwpx):
+    publish("01", sample_pdf, sample_hwpx, "v1", "시험")
+    page = preview_dir("01") / "index.html"
+    harness = page.with_name("harness.html")
+    harness.write_text(page.read_text(encoding="utf-8").replace("</body>", CLOSE_HARNESS), encoding="utf-8")
+    console = []
+    dom = edge_dump_dom(harness, console)
+    m = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
+    assert m, (console, dom[-1500:])
+    r = json.loads(html.unescape(m.group(1)))
+    assert r["clicked"]["tray"] == "block" and r["clicked"]["sel"] == 1
+    assert r["closed1"] == {"tray": "none", "sel": 0, "wsel": 0}
+    assert r["dragged"]["tray"] == "block" and r["dragged"]["wsel"] > 0
+    assert r["closed2"] == {"tray": "none", "sel": 0, "wsel": 0}
+    assert console == []
+
+
 UPDATE_HARNESS = """<script>
 // 시험용: 지금 하는 일만 바뀐 상태와 새 판 상태를 차례로 넣어 보고 화면이 어떻게 바뀌는지 #result에 적는다
 setTimeout(() => {

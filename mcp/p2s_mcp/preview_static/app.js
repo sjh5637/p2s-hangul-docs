@@ -371,6 +371,11 @@ function showTray(text, ok) {
   if (!ok && window.getSelection) window.getSelection().selectAllChildren(pre);
 }
 
+function closeTray() {
+  $('tray').style.display = 'none';
+  clearSel();
+}
+
 async function copyText(text) {
   lastText = text;
   let ok = false;
@@ -660,6 +665,7 @@ function start() {
   $('listbtn').onclick = () => { document.body.classList.toggle('panel'); refit(); };
   $('pclose').onclick = () => { document.body.classList.remove('panel'); refit(); };
   $('recopy').onclick = () => { if (lastText) copyText(lastText); };
+  $('trayclose').onclick = closeTray;
   window.addEventListener('mousemove', onMove);
   window.addEventListener('mouseup', onUp);
   poll();
