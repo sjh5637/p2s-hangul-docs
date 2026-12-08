@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "p2s-hangul-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "한글(HWP/HWPX) 문서작업 키트의 스크립트·스킬을 MCP 도구로 내주는 서버"
 requires-python = ">=3.11"
 dependencies = ["mcp>=1.30,<2"]

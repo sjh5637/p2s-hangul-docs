@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from . import paths, usage_log
-from .com_lock import HangulBusy
+from .com_lock import HangulBusy, HangulUnavailable
 from .guards import GuardError
 from .runner import RunResult
 
@@ -17,6 +17,7 @@ from .runner import RunResult
 _HANDLED = (
     (GuardError, "guard"),
     (HangulBusy, "busy"),
+    (HangulUnavailable, "no_hangul"),
     (FileNotFoundError, "missing"),
     (ValueError, "ValueError"),
 )

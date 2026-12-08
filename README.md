@@ -32,6 +32,26 @@ MCP 서버 `p2s-hangul`은 스킬의 스크립트를 도구로 내주는 지름�
 - Codex는 MCP 도구를 부를 때 승인을 요구할 수 있다. 승인을 묻지 않는 `codex exec`는 이 도구 호출을 거절한다("MCP tool call requires approval"). `codex exec`에는 `--approve-for-me`를 붙이고, 대화창에서는 승인을 물으면 승인한다.
 - 두 프로그램 모두 이 폴더 맨 위에서 켜야 붙는다. 하위 폴더에서 켜면 붙지 않으니 `시작.cmd`로 연다.
 
+### 리눅스 서버에서(해르메스 등)
+
+한글 프로그램은 Windows에만 있어서, 리눅스에서는 한글로 열어 보는 검증·쪽 그림·PDF 글자 검사·미리보기 창·파일 열기를 하지 못한다. 이 도구들은 그 이유를 알리고 "미확인"으로 남긴다. HWPX 읽기·편집, 정적 검사(`hwpx_doctor`), 글 대조, 표 뽑기, 작업 폴더, 스킬 안내는 그대로 된다. 최종 확인은 PC 한글에서 한다.
+
+```bash
+git clone -b mcp https://github.com/sjh5637/p2s-hangul-docs.git p2s-hangul-docs
+cd p2s-hangul-docs
+mkdir -p 작업 .runtime
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt   # 한글 COM 패키지는 Windows에서만 깔린다
+.venv/bin/pip install -e mcp
+git clone https://github.com/Canine89/hwpxskill.git .runtime/hwpxskill-src
+git -C .runtime/hwpxskill-src checkout cb5f25b6557b47b0339398d3b5d45a57bdcb4b28
+mkdir -p .claude/skills/hwpx && cp -r .runtime/hwpxskill-src/. .claude/skills/hwpx/ && rm -rf .claude/skills/hwpx/.git .runtime/hwpxskill-src
+.venv/bin/python -X utf8 tools/mcp_status.py                 # "MCP 도구 N개"가 나오면 켜진다
+.venv/bin/python -X utf8 -m pytest mcp/tests/test_non_windows.py -q
+```
+
+MCP 설정에는 명령 `<키트 폴더>/.venv/bin/python`, 인자 `-X utf8 -m p2s_mcp`를 넣는다. 스킬은 `.claude/skills/` 아래 폴더를 에이전트의 스킬 폴더에 링크로 잇는다. 전체 시험(`pytest mcp/tests`) 가운데 일부는 Windows 전용이라 리눅스에서 실패할 수 있다.
+
 ### MCP 다시 연결
 
 - MCP 서버 코드나 도구 정의(옵션 이름·옵션 추가)를 고친 뒤에는 다시 연결한다. Claude Code는 `/mcp`에서 `p2s-hangul`을 다시 연결하고, Codex는 새로 켠다.

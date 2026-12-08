@@ -12,7 +12,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from . import preview
-from .jobs import resolve_job
+from .jobs import NO_SCREEN, can_open_on_screen, resolve_job
 from .results import logged
 
 GROUP = "core"
@@ -27,6 +27,8 @@ STALE_TIMER = 600
 def preview_open(job: Annotated[str, Field(description=JOB_HELP)]) -> dict:
     """선생님이 미리보기를 켜 달라고 할 때만 써요. 그 작업의 미리보기 창(브라우저 쪽)을 사용자 화면에 띄워요. 한 번 켜 두면 한글 확인이 끝날 때마다 저절로 바뀌니 다시 켜지 않아도 돼요."""
     folder = resolve_job(job)
+    if not can_open_on_screen():
+        return {"ok": False, "summary": f"{NO_SCREEN}. 미리보기 창은 한글이 있는 Windows PC에서 써요"}
     index = preview.ensure_page(job)
     if not index.is_file():
         raise FileNotFoundError("미리보기 화면 파일(index.html)을 준비하지 못했어요. 키트 설치를 확인해 주세요")

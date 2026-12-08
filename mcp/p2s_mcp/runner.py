@@ -11,6 +11,7 @@ C 수준 쓰기를 잡는다)다. 대조에서 이번 실행에 넘긴 파일이
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -22,7 +23,8 @@ from typing import Sequence
 
 from . import guards, paths
 
-CREATE_NO_WINDOW = 0x08000000
+IS_WINDOWS = os.name == "nt"
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Windows 밖에서는 0이어야 Popen이 받는다
 GUARD_TAG = "P2S-GUARD"
 _GUARDED_RUN = Path(__file__).with_name("_guarded_run.py")
 _TRIM_OVER = 20_000  # 이보다 길면
@@ -75,6 +77,8 @@ def child_env() -> dict[str, str]:
     """하위 프로세스 환경. MCP 클라이언트가 환경 변수를 줄여 넘기면(파이썬 MCP 클라이언트는 WINDIR을 뺀다)
     한글 COM이 "서버 실행이 실패했습니다"로 실패하므로(2026-11-28 확인) 빠진 WINDIR·SYSTEMROOT를 채운다."""
     env = dict(os.environ)  # 윈도우에서 os.environ의 이름은 대문자다
+    if not IS_WINDOWS:
+        return env  # WINDIR·SYSTEMROOT는 Windows에만 있다
     windows = _windows_dir()
     for name in ("SYSTEMROOT", "WINDIR"):
         if not env.get(name):
@@ -233,14 +237,20 @@ def _feed(stream, data: bytes) -> None:
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
-    taskkill = Path(_windows_dir()) / "System32" / "taskkill.exe"
-    try:
-        subprocess.run(
-            [str(taskkill) if taskkill.is_file() else "taskkill", "/T", "/F", "/PID", str(proc.pid)],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=CREATE_NO_WINDOW, timeout=_KILL_WAIT)
-    except (OSError, subprocess.SubprocessError):
-        pass
+    if not IS_WINDOWS:
+        try:  # _execute가 새 세션으로 띄웠으므로 그 프로세스 그룹이 곧 트리다
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    else:
+        taskkill = Path(_windows_dir()) / "System32" / "taskkill.exe"
+        try:
+            subprocess.run(
+                [str(taskkill) if taskkill.is_file() else "taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=CREATE_NO_WINDOW, timeout=_KILL_WAIT)
+        except (OSError, subprocess.SubprocessError):
+            pass
     try:
         proc.kill()  # taskkill이 못 끊었어도 바로 아래 프로세스는 끊는다
     except OSError:
@@ -252,7 +262,8 @@ def _execute(cmd: list[str], env: dict, cwd: Path | None, stdin: str | None, tim
     proc = subprocess.Popen(
         cmd, cwd=cwd, env=env,
         stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW)
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW,
+        start_new_session=not IS_WINDOWS)  # Windows 밖에서는 트리째 끊을 수 있게 새 프로세스 그룹으로
     out_chunks: list[bytes] = []
     err_chunks: list[bytes] = []
     readers = [threading.Thread(target=_pump, args=(proc.stdout, out_chunks), daemon=True),

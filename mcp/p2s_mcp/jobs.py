@@ -19,10 +19,16 @@ GROUP = "core"
 # os.startfile이 실행해 버리는 종류(.exe .bat .lnk 등)는 막고, 문서·그림만 연다
 OPENABLE = {".hwpx", ".hwp", ".pdf", ".md", ".txt", ".docx", ".xlsx", ".pptx",
             ".png", ".jpg", ".jpeg", ".gif", ".html", ".htm"}
+NO_SCREEN = "이 컴퓨터에서는 화면에 파일을 열 수 없어요(Windows에서만 열어 줘요)"
 
 SUBDIRS = ("원본", "결과", "참고")
 HANDOFF = "HANDOFF.md"
 _FORBIDDEN = re.compile(r'[\\/:*?"<>|]')  # tools/new-job.ps1과 같은 규칙
+
+
+def can_open_on_screen() -> bool:
+    """사용자 화면에 파일을 열 수 있는지(os.startfile은 Windows에만 있다. 리눅스 서버에는 화면이 없다)."""
+    return hasattr(os, "startfile")
 
 
 def _clean_name(name: str) -> str:
@@ -200,6 +206,8 @@ def open_for_user(path: str) -> dict:
         raise FileNotFoundError(f"파일이 없어요: {path}")
     if src.suffix.lower() not in OPENABLE:
         raise GuardError(f"이 종류의 파일은 열 수 없어요: {src.name}")
+    if not can_open_on_screen():
+        return {"ok": False, "summary": f"{NO_SCREEN}. 파일 위치: {src}"}
     if "·" in src.name:
         target = _open_copy(src)
         note = f"사본을 열었어요. 거기서 고치면 사본에 저장돼요: {target}"

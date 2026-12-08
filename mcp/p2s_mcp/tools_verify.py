@@ -18,7 +18,7 @@ from mcp.server.fastmcp import FastMCP, Image
 from pydantic import Field
 
 from . import guards, pagefit, paths, preview, runner
-from .com_lock import HangulBusy, hangul_lock
+from .com_lock import HangulBusy, HangulUnavailable, hangul_lock, require_hangul
 from .guards import GuardError
 from .results import from_run, logged, sha12
 from .toolkit import TRIMMED_NOTE, input_path, resolve_path, run_kit
@@ -245,7 +245,9 @@ def _hangul_result(mode: str, run: runner.RunResult, data: dict, workdir: Path, 
 
 
 def _hangul(mode: str, src: Path) -> dict:
-    """hwp.py verify|convert를 한글 잠금 안에서 돌린다. 다른 한글 작업이 돌고 있으면 HangulBusy."""
+    """hwp.py verify|convert를 한글 잠금 안에서 돌린다. 다른 한글 작업이 돌고 있으면 HangulBusy,
+    Windows가 아니라 한글이 없으면 HangulUnavailable."""
+    require_hangul()  # 훅(미리보기 "확인 중")을 부르기 전에 알린다
     paths.script(HWP)  # 스크립트가 없으면 훅을 부르기 전에 알린다
     job = paths.job_of(src)
     hooks = mode == "verify" and job is not None
@@ -283,7 +285,7 @@ def _hangul(mode: str, src: Path) -> dict:
 def _try_hangul(src: Path) -> tuple[dict | None, str | None]:
     try:
         return _hangul("verify", src), None
-    except HangulBusy as e:
+    except (HangulBusy, HangulUnavailable) as e:
         return None, str(e)
 
 
