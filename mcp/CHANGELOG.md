@@ -6,6 +6,7 @@
 - Windows가 아니면 한글로 여는 도구(`hangul_verify`·`hangul_convert`)는 "이 컴퓨터에는 한글이 없어요"로 알려요. `verify_all`은 정적 검사·글 대조를 그대로 돌리고 한글 열기·쪽 그림·PDF 글자 검사는 "미확인"으로 적어요.
 - 화면이 없는 컴퓨터에서는 `open_for_user`·`preview_open`이 열 수 없다고 알리고 파일 위치를 알려 줘요.
 - `requirements.txt`의 한글 COM 패키지(pywin32·pyhwpx)는 Windows에서만 깔려요.
+- 시험이 리눅스에서는 `.venv/bin/python`을 찾아요(전에는 Windows 경로만 찾아서 링크를 따로 만들어야 했어요).
 
 ## 0.1.0 (2026-11-28)
 

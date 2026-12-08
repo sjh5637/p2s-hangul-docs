@@ -16,7 +16,7 @@ import pymupdf
 import pytest
 
 KIT = Path(__file__).resolve().parents[2]
-VENV_PYTHON = KIT / ".venv" / "Scripts" / "python.exe"
+VENV_PYTHON = KIT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 BUILD_HWPX = KIT / ".claude" / "skills" / "hwpx" / "scripts" / "build_hwpx.py"
 BASE_SECTION = KIT / ".claude" / "skills" / "hwpx" / "templates" / "base" / "Contents" / "section0.xml"
 
