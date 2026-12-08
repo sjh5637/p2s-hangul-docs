@@ -97,6 +97,40 @@ def test_job_files_newest_first(kit_tmp):
     assert [f["name"] for f in job_files("01")["결과"]] == ["a.txt", "b.txt"]
 
 
+def test_job_files_looks_into_subfolders(kit_tmp):
+    ref = kit_tmp.job / "참고"
+    (ref / "01_지난해 자료" / "안쪽").mkdir(parents=True)
+    (ref / "01_지난해 자료" / "a.pdf").write_bytes(b"a")
+    (ref / "01_지난해 자료" / "안쪽" / "b.pdf").write_bytes(b"b")
+    (ref / "c.txt").write_bytes(b"c")
+    r = job_files("01")
+    names = {f["name"]: f["sha12"] for f in r["참고"]}
+    assert names == {"01_지난해 자료/a.pdf": hashlib.sha256(b"a").hexdigest()[:12],
+                     "01_지난해 자료/안쪽/b.pdf": hashlib.sha256(b"b").hexdigest()[:12],
+                     "c.txt": hashlib.sha256(b"c").hexdigest()[:12]}
+    assert r["folders"] == {"참고": {"01_지난해 자료": 2}}
+    assert "파일 3개" in r["summary"]
+
+
+def test_job_files_shows_newest_only_when_many(kit_tmp, monkeypatch):
+    from p2s_mcp import jobs as jobs_mod
+    d = kit_tmp.job / "참고" / "자료"
+    d.mkdir()
+    for i in range(jobs_mod.SHOW_LIMIT + 5):
+        f = d / f"{i:02d}.txt"
+        f.write_bytes(str(i).encode())
+        os.utime(f, (1_000_000_000 + i, 1_000_000_000 + i))
+    hashed = []
+    real = guards._sha256
+    monkeypatch.setattr(guards, "_sha256", lambda p: hashed.append(p) or real(p))
+    r = job_files("01")
+    assert len(r["참고"]) == jobs_mod.SHOW_LIMIT and len(hashed) == jobs_mod.SHOW_LIMIT
+    assert r["참고"][0]["name"] == f"자료/{jobs_mod.SHOW_LIMIT + 4:02d}.txt"
+    assert r["counts"]["참고"] == jobs_mod.SHOW_LIMIT + 5 and r["folders"] == {"참고": {"자료": jobs_mod.SHOW_LIMIT + 5}}
+    assert "show_all" in r["summary"]
+    assert len(job_files("01", show_all=True)["참고"]) == jobs_mod.SHOW_LIMIT + 5
+
+
 def test_job_list_and_handoff(kit_tmp):
     assert read_handoff("01")["ok"] is False
     assert "아직 없어요" in read_handoff("01")["summary"]

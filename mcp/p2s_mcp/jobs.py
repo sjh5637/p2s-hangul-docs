@@ -5,7 +5,9 @@ import inspect
 import os
 import re
 import shutil
+import stat
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
@@ -22,6 +24,7 @@ OPENABLE = {".hwpx", ".hwp", ".pdf", ".md", ".txt", ".docx", ".xlsx", ".pptx",
 NO_SCREEN = "이 컴퓨터에서는 화면에 파일을 열 수 없어요(Windows에서만 열어 줘요)"
 
 SUBDIRS = ("원본", "결과", "참고")
+SHOW_LIMIT = 30  # job_files가 폴더마다 해시까지 보여 줄 최근 파일 수(나머지는 개수만)
 HANDOFF = "HANDOFF.md"
 _FORBIDDEN = re.compile(r'[\\/:*?"<>|]')  # tools/new-job.ps1과 같은 규칙
 
@@ -111,31 +114,49 @@ def _mtime_text(ns: int) -> str:
     return datetime.datetime.fromtimestamp(ns / 1e9).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _walk_files(d: Path) -> list[tuple[int, int, Path]]:
+    """d 아래 하위 폴더까지 모든 파일의 (수정시각 ns, 크기, 경로). 링크된 폴더 안으로는 들어가지 않는다."""
+    found = []
+    for root, _dirs, names in os.walk(d):
+        for name in names:
+            p = Path(root) / name
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                found.append((st.st_mtime_ns, st.st_size, p))
+    return found
+
+
 @logged("job_files")
-def job_files(job: str) -> dict:
-    """작업의 원본/결과/참고 파일을 크기·수정시각·SHA256 앞 12자리와 함께 새로 고친 순서로 보여 줘요. 사용자가 중간에 고쳤는지 볼 때 써요."""
+def job_files(job: str, show_all: bool = False) -> dict:
+    """작업의 원본/결과/참고 파일을 크기·수정시각·SHA256 앞 12자리와 함께 새로 고친 순서로 보여 줘요. 사용자가 중간에 고쳤는지 볼 때 써요.
+    하위 폴더 안까지 보고, 그 파일은 `01_지난해 자료/파일.pdf`처럼 폴더 이름을 붙여요. 하위 폴더별 개수는 `folders`에 있어요.
+    폴더마다 최근 30개만 보여 줘요. 전부 보려면 show_all을 켜요."""
     jd = resolve_job(job)
-    out: dict = {"ok": True, "job": jd.name, "summary": ""}
-    total = 0
+    out: dict = {"ok": True, "job": jd.name, "summary": "", "counts": {}, "folders": {}}
+    cut = []
     for sub in SUBDIRS:
-        rows = []
         d = jd / sub
-        if d.is_dir():
-            for p in d.iterdir():
-                try:
-                    st = p.stat()
-                except OSError:
-                    continue
-                if not p.is_file():
-                    continue
-                sha = guards.cached_sha256(p)
-                rows.append((st.st_mtime_ns, {"name": p.name, "size": st.st_size,
-                                              "mtime": _mtime_text(st.st_mtime_ns),
-                                              "sha12": sha[:12] if sha else None}))
-        rows.sort(key=lambda r: r[0], reverse=True)
-        out[sub] = [r[1] for r in rows]
-        total += len(rows)
-    out["summary"] = f"{jd.name}: 파일 {total}개"
+        found = sorted(_walk_files(d), key=lambda r: r[0], reverse=True) if d.is_dir() else []
+        shown = found if show_all else found[:SHOW_LIMIT]
+        rows = []
+        for ns, size, p in shown:
+            sha = guards.cached_sha256(p)
+            rows.append({"name": p.relative_to(d).as_posix(), "size": size, "mtime": _mtime_text(ns),
+                         "sha12": sha[:12] if sha else None})
+        out[sub] = rows
+        out["counts"][sub] = len(found)
+        nested = Counter(p.relative_to(d).parts[0] for _, _, p in found if len(p.relative_to(d).parts) > 1)
+        if nested:
+            out["folders"][sub] = dict(sorted(nested.items()))
+        if len(shown) < len(found):
+            cut.append(f"{sub} {len(found)}개 중 최근 {len(shown)}개")
+    counts = ", ".join(f"{sub} {n}" for sub, n in out["counts"].items())
+    out["summary"] = f"{jd.name}: 파일 {sum(out['counts'].values())}개({counts})"
+    if cut:
+        out["summary"] += f". {', '.join(cut)}만 보여요. 전부 보려면 show_all을 켜요"
     return out
 
 
