@@ -1,0 +1,2 @@
+# 더블클릭으로 여는 배치 파일은 어느 PC에서 받아도 Windows 줄바꿈으로 둔다
+*.cmd text eol=crlf

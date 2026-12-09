@@ -1,9 +1,11 @@
 ﻿<#
 업무용 한글 문서작업 — 새 컴퓨터(또는 새로 받은 폴더) 준비.
 
-  pwsh -NoProfile -File setup.ps1            # 전체 준비
-  pwsh -NoProfile -File setup.ps1 -SkipVenv  # 파이썬 환경은 건너뛰기
-  pwsh -NoProfile -File setup.ps1 -RegisterCodex  # 이 폴더를 Codex 신뢰 목록에 추가(사용자 설정 ~/.codex/config.toml 수정)
+  설치.cmd 더블클릭                          # 전체 준비(아래 첫 줄과 같음)
+  powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1            # 전체 준비
+  powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -SkipVenv  # 파이썬 환경은 건너뛰기
+  powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -RegisterCodex  # 이 폴더를 Codex 신뢰 목록에 추가(사용자 설정 ~/.codex/config.toml 수정)
+  (PowerShell 7 이 있으면 powershell 대신 pwsh 로 돌려도 된다. Windows 기본 PowerShell 5.1 에서도 돈다)
 
 하는 일
   1. 작업/ .runtime/ 폴더 만들기(작업별 폴더는 시작.cmd 메뉴나 tools/new-job.ps1 로 만든다)
@@ -28,6 +30,34 @@ function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 function Ok($msg) { Write-Host "  OK  $msg" -ForegroundColor Green }
 function Warn($msg) { Write-Host "  !!  $msg" -ForegroundColor Yellow }
 
+# Windows PowerShell 5.1 은 'Stop' 상태에서 프로그램 출력을 2>&1 이나 2>$null 로 돌리면
+# 경고 한 줄에도 오류로 멈춘다. 그런 줄은 이 함수 안에서 돌린다.
+function Invoke-Native([scriptblock]$Block) {
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $Block } finally { $ErrorActionPreference = $old }
+}
+
+# 3.11 이상인 파이썬을 찾는다. 파이썬 없이 Microsoft Store 안내만 하는 python.exe 는 버전을 못 대므로 걸러진다.
+function Find-Python {
+    $cands = @()
+    if (Get-Command py -ErrorAction SilentlyContinue) { $cands += , @('py', '-3') }
+    foreach ($n in 'python', 'python3') {
+        $c = Get-Command $n -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($c) { $cands += , @($c.Source) }
+    }
+    foreach ($cand in $cands) {
+        $exe = $cand[0]
+        $pre = @($cand | Select-Object -Skip 1)
+        $ver = Invoke-Native { & $exe @pre -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null }
+        if ($LASTEXITCODE -eq 0 -and "$ver" -match '^(\d+)\.(\d+)$' -and
+            ([int]$Matches[1] -gt 3 -or ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -ge 11))) {
+            return @{ Exe = $exe; Pre = $pre; Ver = "$ver" }
+        }
+    }
+    return $null
+}
+
 Step '폴더'
 foreach ($d in '작업', '.runtime') {
     New-Item -ItemType Directory -Force -Path (Join-Path $Root $d) | Out-Null
@@ -42,22 +72,36 @@ foreach ($d in '원본', '결과', '참고') {
 if (-not $SkipVenv) {
     Step '파이썬 환경(.venv)'
     $venvPy = Join-Path $Root '.venv\Scripts\python.exe'
+    $hasUv = [bool](Get-Command uv -ErrorAction SilentlyContinue)
     if (-not (Test-Path -LiteralPath $venvPy)) {
-        $uv = Get-Command uv -ErrorAction SilentlyContinue
-        if ($uv) {
-            & uv venv (Join-Path $Root '.venv')
-        } elseif (Get-Command py -ErrorAction SilentlyContinue) {
-            & py -3 -m venv (Join-Path $Root '.venv')
+        if ($hasUv) {
+            & uv venv --python '>=3.11' (Join-Path $Root '.venv')
         } else {
-            & python -m venv (Join-Path $Root '.venv')
+            $py = Find-Python
+            if (-not $py) {
+                Warn '파이썬 3.11 이상을 찾지 못함. 다음 중 하나로 설치한 뒤, 이 창을 닫고 설치.cmd 를 다시 실행한다.'
+                Write-Host '      - https://www.python.org/downloads/ 에서 받아 설치(첫 화면의 "Add python.exe to PATH" 를 켠다)'
+                Write-Host '      - PowerShell 에서: winget install -e --id Python.Python.3.12'
+                Write-Host '      "python" 을 쳤을 때 Microsoft Store 가 열리거나 안내만 나오면 파이썬이 없는 것이다.'
+                throw '파이썬 3.11 이상이 없음'
+            }
+            Ok "파이썬 $($py.Ver): $($py.Exe) $($py.Pre -join ' ')"
+            $pyExe = $py.Exe
+            $pyPre = $py.Pre
+            & $pyExe @pyPre -m venv (Join-Path $Root '.venv')
         }
+        if (-not (Test-Path -LiteralPath $venvPy)) { throw '.venv 를 만들지 못함. 위 출력을 확인한다.' }
     }
-    if (Get-Command uv -ErrorAction SilentlyContinue) {
+    if ($hasUv) {
         & uv pip install --python $venvPy -r (Join-Path $Root 'requirements.txt')
     } else {
         & $venvPy -m pip install -r (Join-Path $Root 'requirements.txt')
     }
-    if (Get-Command uv -ErrorAction SilentlyContinue) {
+    if ($LASTEXITCODE -ne 0) {
+        Warn '패키지를 받지 못함. 인터넷 연결을 확인한다. 학교·기관 망이면 프록시나 방화벽이 pypi.org 를 막았을 수 있다.'
+        throw '패키지(requirements.txt) 설치 실패'
+    }
+    if ($hasUv) {
         & uv pip install --python $venvPy -e (Join-Path $Root 'mcp')
     } else {
         & $venvPy -m pip install -e (Join-Path $Root 'mcp')
@@ -102,7 +146,7 @@ Step 'MCP 서버(p2s-hangul) 연결'
 $venvPy = Join-Path $Root '.venv\Scripts\python.exe'
 if (Test-Path -LiteralPath $venvPy) {
     # 임시 폴더로 돌려 진짜 작업/ 폴더는 읽지 않는다
-    $out = & $venvPy -X utf8 (Join-Path $Root 'tools\mcp_status.py') 2>&1
+    $out = Invoke-Native { & $venvPy -X utf8 (Join-Path $Root 'tools\mcp_status.py') 2>&1 }
     if ($LASTEXITCODE -eq 0) {
         Ok "$out"
     } else {
@@ -153,7 +197,7 @@ if (Test-CodexTrusted) {
 } else {
     Warn 'Codex 신뢰 목록에 이 폴더가 없음. 다음 중 하나로 한 번 신뢰한다.'
     Write-Host '      - 이 폴더에서 Codex 를 처음 켤 때 묻는 창에서 신뢰를 고른다.'
-    Write-Host '      - pwsh -NoProfile -File setup.ps1 -RegisterCodex  (~/.codex/config.toml 에 한 항목을 더한다. 백업을 먼저 만든다)'
+    Write-Host '      - powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -RegisterCodex  (~/.codex/config.toml 에 한 항목을 더한다. 백업을 먼저 만든다)'
     Write-Host '      - 직접 넣을 내용(~/.codex/config.toml 맨 아래):'
     Write-Host "          [projects.'$trustKey']"
     Write-Host '          trust_level = "trusted"'

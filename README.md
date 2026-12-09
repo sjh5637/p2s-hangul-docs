@@ -8,11 +8,20 @@
 
 ## 새 컴퓨터에서 시작
 
+미리 깔아 둘 것: Git, 파이썬 3.11 이상, Claude Code(또는 Codex), 한글(한컴오피스). 파이썬이 없으면 설치가 멈추고 설치 방법을 알려 준다. 직접 명령을 치기 어려우면 아래 "Claude Code에 붙여 넣어 설치하기"를 쓴다.
+
 ```powershell
 git clone https://github.com/sjh5637/p2s-hangul-docs.git "업무용 한글 문서작업"
-cd "업무용 한글 문서작업"
-pwsh -NoProfile -File setup.ps1
 ```
+
+받은 폴더에서 `설치.cmd`를 더블클릭한다. PowerShell 창에서 직접 돌려도 된다.
+
+```powershell
+cd "업무용 한글 문서작업"
+powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1
+```
+
+Windows 기본 PowerShell(5.1)에서도 돌고, PowerShell 7이 있으면 `powershell` 대신 `pwsh`를 써도 된다. `-ExecutionPolicy Bypass`는 스크립트 실행이 막힌 PC에서도 이번 실행만 허용한다. 학교·기관 망에서 패키지 받기가 실패하면 프록시나 방화벽이 pypi.org·github.com을 막았는지 확인한다.
 
 `setup.ps1`은 다음을 준비한다.
 - `.venv`와 패키지(lxml, pymupdf, pillow, pywin32, pyhwpx)
@@ -23,14 +32,39 @@ pwsh -NoProfile -File setup.ps1
 
 그다음 `시작.cmd`를 더블클릭하면 작업 목록이 나오고, 고른 작업으로 Claude Code가 열린다.
 
+### Claude Code에 붙여 넣어 설치하기
+
+Claude Code(터미널, Claude 앱, VS Code 어디든)의 대화창에 아래 글을 붙여 넣으면 Claude가 받고 설치한다. 설치 위치는 원하는 곳으로 바꿔도 된다.
+
+```text
+아래 저장소를 이 PC에 받아 설치해 줘. 명령은 PowerShell로 돌려.
+1. 내 문서 폴더(%USERPROFILE%\Documents) 아래에 받아. 이미 "업무용 한글 문서작업" 폴더가 있으면 멈추고 나에게 물어봐.
+   git clone https://github.com/sjh5637/p2s-hangul-docs.git "업무용 한글 문서작업"
+2. git이나 파이썬 3.11 이상이 없으면 내 허락을 받은 뒤 winget으로 설치해(winget install -e --id Git.Git / winget install -e --id Python.Python.3.12).
+3. 받은 폴더에서 powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 을 돌려. 5~10분 걸릴 수 있으니 시간 제한을 10분으로 넉넉히 잡고 끝까지 기다려.
+4. 끝나면 "MCP 도구 N개" 줄, 시험 결과, 노란 !! 줄을 그대로 보여 줘. 실패했으면 어느 단계에서 났는지와 오류 원문을 보여 줘. 키트의 스크립트나 설정 파일은 고치지 마.
+5. 마지막으로 이 폴더를 Claude Code로 새로 여는 방법을 알려 줘. 지금 대화에는 키트의 MCP와 스킬이 붙지 않는다.
+```
+
+설치가 끝나면 지금 대화를 닫고 키트 폴더에서 새로 연다(`시작.cmd`, 또는 아래 "Claude 앱·VS Code에서 쓰기").
+
+### Claude 앱·VS Code에서 쓰기
+
+터미널 대신 Claude 앱(데스크톱)의 Code 화면이나 VS Code에서도 같은 MCP와 스킬이 붙는다. 규칙(CLAUDE.md)·스킬·MCP 설정(`.mcp.json`)을 폴더에서 읽기 때문이다.
+
+- 키트 폴더 맨 위를 연다. Claude 앱은 폴더 고르기에서, VS Code는 "폴더 열기"로 고른다. 하위 폴더(`작업/…`)를 열면 붙지 않는다.
+- Claude 앱의 작업트리(worktree, 대화마다 작업 사본을 따로 만드는 기능)는 끈 채로 쓴다. 처음에는 꺼져 있다. 작업 사본에는 `.venv`와 hwpx 스킬이 없어서 MCP와 스킬이 안 붙는다.
+- 처음 쓸 때 p2s-hangul MCP를 쓸지 물으면 승인한다. 대화창에 `/mcp`를 쳤을 때 p2s-hangul이 안 보이거나 승인 대기로 나오면, 키트 폴더에서 터미널로 `claude`를 한 번 켜서 승인한 뒤 앱 대화를 새로 연다.
+- `시작.cmd` 작업 목록이 없으니 첫 메시지에 "작업 03 이어서 할게"처럼 작업을 말한다. 말하지 않으면 Claude가 목록을 보여 주고 묻는다.
+
 ### MCP 연결
 
 MCP 서버 `p2s-hangul`은 스킬의 스크립트를 도구로 내주는 지름길이다. 이 폴더에서 켤 때만 붙고, 다른 폴더의 세션에는 끼어들지 않는다. 연결 설정은 저장소에 들어 있어 따로 등록할 것이 없다.
 
 - Claude Code: 맨 위 `.mcp.json`을 읽는다. 처음 켤 때 한 번 승인 창이 나오면 승인한다. 도구 시간제한 600초는 `.claude/settings.json`에 들어 있다.
-- Codex: `.codex/config.toml`을 읽는다. 이 폴더를 Codex에서 한 번 "신뢰"해야 읽는다(처음 켜면 Codex가 묻는다). 터미널에서는 `codex exec --trust`로도 된다. 신뢰는 사용자 설정 `~/.codex/config.toml`에 이 폴더 한 줄로 남는다. 직접 넣기 싫으면 `pwsh -NoProfile -File setup.ps1 -RegisterCodex`를 실행한다. 이 스위치를 줄 때만 사용자 설정을 고치며, 고치기 전에 `config.toml.bak-날짜시각` 백업을 만든다.
+- Codex: `.codex/config.toml`을 읽는다. 이 폴더를 Codex에서 한 번 "신뢰"해야 읽는다(처음 켜면 Codex가 묻는다). 터미널에서는 `codex exec --trust`로도 된다. 신뢰는 사용자 설정 `~/.codex/config.toml`에 이 폴더 한 줄로 남는다. 직접 넣기 싫으면 `powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -RegisterCodex`를 실행한다. 이 스위치를 줄 때만 사용자 설정을 고치며, 고치기 전에 `config.toml.bak-날짜시각` 백업을 만든다.
 - Codex는 MCP 도구를 부를 때 승인을 요구할 수 있다. 승인을 묻지 않는 `codex exec`는 이 도구 호출을 거절한다("MCP tool call requires approval"). `codex exec`에는 `--approve-for-me`를 붙이고, 대화창에서는 승인을 물으면 승인한다.
-- 두 프로그램 모두 이 폴더 맨 위에서 켜야 붙는다. 하위 폴더에서 켜면 붙지 않으니 `시작.cmd`로 연다.
+- 두 프로그램 모두 이 폴더 맨 위에서 켜야 붙는다. 하위 폴더에서 켜면 붙지 않으니 `시작.cmd`로 연다(Claude 앱·VS Code는 키트 폴더 맨 위를 연다).
 
 ### 리눅스 서버에서(해르메스 등)
 
@@ -90,6 +124,7 @@ MCP 설정에는 명령 `<키트 폴더>/.venv/bin/python`, 인자 `-X utf8 -m p
 AGENTS.md              공통 규칙(Codex가 읽음). 사용자와 일하는 방식, 사실·문체·한글 파일 규칙
 CLAUDE.md              @AGENTS.md + Claude 전용
 HANDOFF.template.md    Claude ↔ Codex 인계 틀(작업 폴더에 HANDOFF.md로 복사해 씀)
+설치.cmd               새 PC 준비(setup.ps1을 더블클릭으로 돌림)
 시작.cmd               작업 고르기 메뉴(tools/start.ps1)
 tools/new-job.ps1      새 작업 폴더 만들기(번호 자동)
 작업/                  작업별 폴더(Git 제외)

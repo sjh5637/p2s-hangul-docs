@@ -29,7 +29,7 @@
 **새 작업 만들기.** "새 작업 만들어 줘"라는 말을 들으면 아래 명령을 실행한다. 이름을 말하지 않았으면 한 줄로 묻는다. 만든 뒤 경로를 알려 주고 그 작업으로 이어 간다.
 
 ```powershell
-pwsh -NoProfile -File tools/new-job.ps1 -Name "작업 이름"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/new-job.ps1 -Name "작업 이름"
 ```
 
 번호는 자동으로 붙고, 폴더 안에 `원본/ 결과/ 참고/`가 생긴다. 사용자는 고칠 문서를 `원본/`에, 참고 자료를 `참고/`에 넣으면 된다.
