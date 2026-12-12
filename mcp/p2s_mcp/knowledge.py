@@ -27,12 +27,20 @@ GROUP = "core"
 
 SKILL_MD = "SKILL.md"
 RULES = "rules"
-HANDOFF_TEMPLATE = "handoff-template"
 # 스킬이 아닌 주제: 이름 → (키트 맨 위 파일, 설명)
 KIT_TOPICS = {
     RULES: ("AGENTS.md", "이 키트의 작업 규칙 원문(AGENTS.md)이에요. 보기·고치기 구분, 원본 보호, 사실과 내용, 문체, 한글 파일 다루기"),
-    HANDOFF_TEMPLATE: ("HANDOFF.template.md", "작업마다 두는 인계 메모(HANDOFF.md)의 틀과 인계 규칙이에요"),
 }
+# 이 키트가 주제로 내주는 스킬 폴더 이름(허용 목록). 여기 없는 스킬 폴더(예: 따로 설치한 인계 스킬)는
+# 주제 목록에도, 읽기에도 나오지 않는다. 스킬을 키트에 새로 넣으면 여기에 한 줄 더한다.
+KIT_SKILLS = (
+    "hwpx",
+    "p2s-hwpx-verify",
+    "p2s-updating-yearly-hwp-docs",
+    "p2s-hangul-report",
+    "p2s-hwpx-diagram",
+    "p2s-hwpx-collaboration-map",
+)
 # 예제 스크립트: 자료 이름(p2s://examples/<이름>) → (스킬, 스킬 폴더 기준 경로)
 EXAMPLES = {
     "example-gasanjeom/build.py": ("p2s-updating-yearly-hwp-docs", "example-gasanjeom/build.py"),
@@ -72,8 +80,10 @@ def _description(text: str) -> str:
 
 
 def _skill_dirs() -> list[Path]:
+    """키트 허용 목록(KIT_SKILLS)에 든 스킬 폴더만 돌려준다. 목록에 없는 폴더는 훑지도 않는다."""
     try:
-        return sorted(d for d in paths.skills_dir().iterdir() if (d / SKILL_MD).is_file())
+        return sorted(d for d in (paths.skills_dir() / name for name in KIT_SKILLS)
+                      if d.is_dir() and (d / SKILL_MD).is_file())
     except OSError:
         return []
 
@@ -103,8 +113,8 @@ def hwpx_templates() -> list[str]:
 
 
 def list_topics() -> list[dict]:
-    """주제 목록. 스킬마다 {name, description, files}(+ 예제가 있으면 examples, hwpx는 templates),
-    그 뒤에 rules(AGENTS.md)와 handoff-template(HANDOFF.template.md)."""
+    """주제 목록. 허용 목록의 스킬마다 {name, description, files}(+ 예제가 있으면 examples, hwpx는 templates),
+    그 뒤에 rules(AGENTS.md)."""
     topics = []
     for folder in _skill_dirs():
         try:
@@ -162,7 +172,7 @@ def read_topic(name: str, file: str | None = None) -> str:
 @logged("guide")
 def guide(
     topic: Annotated[str | None, Field(
-        description="주제 이름(스킬 이름, rules, handoff-template). 비우면 주제 목록을 보여 줘요")] = None,
+        description="주제 이름(스킬 이름 또는 rules). 비우면 주제 목록을 보여 줘요")] = None,
     file: Annotated[str | None, Field(
         description="주제 안의 문서(예: references/hwpx-format.md, 검토기준.md). 비우면 SKILL.md")] = None,
 ) -> dict:

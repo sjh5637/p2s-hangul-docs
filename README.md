@@ -105,11 +105,11 @@ MCP 설정에는 명령 `<키트 폴더>/.venv/bin/python`, 인자 `-X utf8 -m p
 
 ```
 작업/
-  01_운영계획서/   원본/ 결과/ 참고/ HANDOFF.md
+  01_운영계획서/   원본/ 결과/ 참고/
   02_새 작업/      원본/ 결과/ 참고/
 ```
 
-창 두 개로 서로 다른 작업을 동시에 해도 된다. 인계 메모(`HANDOFF.md`)가 작업마다 따로 있다. 다 끝난 작업은 폴더째 옮기거나 지우면 된다.
+창 두 개로 서로 다른 작업을 동시에 해도 된다. 넘기기·이어받기 기록(`HANDOFF.md`)은 키트 맨 위에 하나만 있고, P2S 스킬이 맡는다. 다 끝난 작업은 폴더째 옮기거나 지우면 된다.
 
 | 이렇게 말하면 | 스킬 |
 |---|---|
@@ -119,7 +119,7 @@ MCP 설정에는 명령 `<키트 폴더>/.venv/bin/python`, 인자 `-X utf8 -m p
 | "이 부분 표로 도식 만들어 줘" / "카드 모양으로 예쁘게" | `p2s-hwpx-diagram` |
 | "표랑 칸 이름을 어떻게 부를지 정하자" | `p2s-hwpx-collaboration-map` |
 | "안 열려" / "쪽수가 늘었어" / "확인해 봐" | `p2s-hwpx-verify` |
-| "코덱스한테 넘길게" / "이어가기 남겨 줘" | `p2s-continue-work-in-other-agent` |
+| "코덱스한테 넘길게" / "이어가기 남겨 줘" | `p2s-coordinator` |
 | "AI 티 없애 줘" | 전역 `humanize-korean` |
 
 ## 구성
@@ -127,7 +127,7 @@ MCP 설정에는 명령 `<키트 폴더>/.venv/bin/python`, 인자 `-X utf8 -m p
 ```
 AGENTS.md              공통 규칙(Codex가 읽음). 사용자와 일하는 방식, 사실·문체·한글 파일 규칙
 CLAUDE.md              @AGENTS.md + Claude 전용
-HANDOFF.template.md    Claude ↔ Codex 인계 틀(작업 폴더에 HANDOFF.md로 복사해 씀)
+HANDOFF.template.md    옛 인계 틀(참고용). 인계 형식은 P2S 스킬이 정한다
 설치.cmd               새 PC 준비(setup.ps1을 더블클릭으로 돌림)
 시작.cmd               작업 고르기 메뉴(tools/start.ps1)
 tools/new-job.ps1      새 작업 폴더 만들기(번호 자동)

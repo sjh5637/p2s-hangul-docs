@@ -11,10 +11,9 @@
   원본/        사용자가 고칠 글을 넣는 곳. 읽기만 하고 절대 고치지 않는다.
   결과/        새로 쓴 글과 고친 글을 저장하는 곳.
   참고/        문체 예시·규정·참고 자료. 사용자 문체를 따라야 할 때 먼저 읽는다.
-  HANDOFF.md   이 작업의 인계 메모(작업 상태)
 ```
 
-- 이 파일과 스킬에서 `원본/`, `결과/`, `참고/`, `HANDOFF.md`라고만 쓰면 **지금 작업 폴더 안의 것**이다. 사용자에게 경로를 알릴 때는 `작업/NN_이름/결과/…`처럼 작업 폴더부터 쓴다.
+- 이 파일과 스킬에서 `원본/`, `결과/`, `참고/`라고만 쓰면 **지금 작업 폴더 안의 것**이다. `HANDOFF.md`는 작업 폴더가 아니라 키트 맨 위에 하나만 둔다(아래 "기록" 절 참고). 사용자에게 경로를 알릴 때는 `작업/NN_이름/결과/…`처럼 작업 폴더부터 쓴다.
 - `.runtime/` — 한글 변환·검증 작업 폴더. 작업 폴더가 아니라 키트 맨 위에 하나 둔다.
 - `작업/`과 `.runtime/`은 개인 자료라 Git에 올리지 않는다.
 
@@ -43,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/new-job.ps1 -Name "작
 | `p2s-hangul-report` | 규정·양식·쪽수가 정해진 보고서·계획서를 함께 만들거나 검토할 때 |
 | `p2s-hwpx-diagram` | 한글 안에 도식·카드·띠를 표나 그림+글상자+그룹으로 넣을 때 |
 | `p2s-hwpx-collaboration-map` | 표·그림·칸을 부를 이름과 위치를 사용자와 정할 때 |
-| `p2s-continue-work-in-other-agent` | Claude ↔ Codex, 새 세션으로 넘길 때 |
+| `p2s-coordinator` | P2S 스킬(별도 설치). Claude ↔ Codex, 새 세션으로 넘기고 이어받을 때, 같은 폴더에서 동시에 일할 때 |
 | `hwpx` (외부, Canine89/hwpxskill) | HWPX 읽기·편집·생성의 기본 도구 |
 
 윤문("AI 티 없애줘")은 전역 `humanize-korean` 스킬을 쓴다. 스킬은 이름과 설명만 보고 필요할 때 SKILL.md를 읽는다. 호출이 안 되면 SKILL.md를 직접 읽고 따른다.
@@ -121,5 +120,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/new-job.ps1 -Name "작
 
 ## 기록
 
-- 날마다 바뀌는 작업 상태(최신 파일, 해시, 남은 일)는 그 작업 폴더의 `HANDOFF.md`에 둔다(키트 맨 위 `HANDOFF.template.md` 참고). 이 파일과 `CLAUDE.md`에는 오래 갈 규칙만 둔다.
+- 날마다 바뀌는 작업 상태(최신 파일, 해시, 남은 일)와 넘기기·이어받기 기록은 키트 맨 위의 `HANDOFF.md` 한 파일에 둔다. 형식과 쓰는 법은 P2S 스킬(`p2s-coordinator`)이 정한다. 이 파일과 `CLAUDE.md`에는 오래 갈 규칙만 둔다.
 - 반복해서 쓸 만한 새 방법이나 새로 겪은 실수는 해당 스킬이나 이 파일에 반영하자고 사용자에게 제안한다. 확인된 것만 넣는다.
+- 인계 메모(`HANDOFF.md`) 첫 줄이 `mode:`로 시작하지 않으면 옛 일지다. 이름을 바꾸거나 전체를 읽지 말고 멈춰서 사용자에게 알린다. 판별은 `head -n 1`로 한다.
+- 키트의 지침서(AGENTS.md, CLAUDE.md)와 다른 스킬은 에이전트가 임의로 고치지 않는다. 고칠 필요가 있으면 키트 루트의 HANDOFF.md에 "제안"으로 남기고, 사용자가 승인하면 고친다. 단, p2s-coordinator의 busy-on 명령이 붙이는 블록은 사용자가 그 명령을 직접 내린 경우에만 예외로 둔다.
+- p2s-coordinator의 git 명령은 `git -c "alias.p2s=!sh '<p2s-coordinator 폴더>/p2s-snap.sh'" p2s <명령>` 형태로만 부른다. `setup`은 키트 저장소의 `.git/config`에 별칭을 쓰므로 부르지 않는다.

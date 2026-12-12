@@ -5,8 +5,7 @@ import re
 from pathlib import Path
 
 from p2s_mcp import guards, paths
-from p2s_mcp.jobs import (job_files, job_list, job_new, next_version_path, open_for_user, read_handoff,
-                          resolve_job)
+from p2s_mcp.jobs import job_files, job_list, job_new, next_version_path, open_for_user, resolve_job
 from p2s_mcp.server import build_server
 from conftest import tool_names
 
@@ -131,13 +130,11 @@ def test_job_files_shows_newest_only_when_many(kit_tmp, monkeypatch):
     assert len(job_files("01", show_all=True)["참고"]) == jobs_mod.SHOW_LIMIT + 5
 
 
-def test_job_list_and_handoff(kit_tmp):
-    assert read_handoff("01")["ok"] is False
-    assert "아직 없어요" in read_handoff("01")["summary"]
-    (kit_tmp.job / "HANDOFF.md").write_text("\n".join(f"줄{i}" for i in range(10)), encoding="utf-8")
-    assert read_handoff("01")["text"].startswith("줄0")
+def test_job_list_has_no_handoff(kit_tmp):
+    # 인계(HANDOFF.md)는 P2S 스킬 담당이라 작업 도구는 HANDOFF.md를 읽지도 보여 주지도 않는다
+    (kit_tmp.job / "HANDOFF.md").write_text("mode: work\n", encoding="utf-8")
     [j] = job_list()["jobs"]
-    assert j["name"] == "01_시험 작업·가" and j["handoff_head"].splitlines() == [f"줄{i}" for i in range(5)]
+    assert j["name"] == "01_시험 작업·가" and set(j) == {"name", "path"}
 
 
 def test_open_for_user_middle_dot_copies(kit_tmp, monkeypatch):
@@ -163,8 +160,8 @@ def test_open_for_user_plain_and_missing(kit_tmp, monkeypatch):
 
 
 def test_registered(kit_tmp):
-    assert {"job_list", "job_new", "job_files", "next_version_path", "read_handoff",
-            "open_for_user"} <= tool_names(build_server())
+    assert {"job_list", "job_new", "job_files", "next_version_path", "open_for_user"} <= tool_names(build_server())
+    assert "read_handoff" not in tool_names(build_server())
 
 
 def test_job_new_stale_scan_does_not_merge(kit_tmp, monkeypatch):

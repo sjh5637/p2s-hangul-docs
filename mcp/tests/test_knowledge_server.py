@@ -22,11 +22,11 @@ from p2s_mcp.server import build_server, housekeeping, start_housekeeping
 
 PKG = Path(knowledge.__file__).parent
 SKILLS = {"p2s-hwpx-verify", "p2s-updating-yearly-hwp-docs", "p2s-hangul-report", "p2s-hwpx-diagram",
-          "p2s-hwpx-collaboration-map", "p2s-continue-work-in-other-agent", "hwpx"}
+          "p2s-hwpx-collaboration-map", "hwpx"}
 FRONT = "---\nname: p2s-x\ndescription: 시험용 스킬이에요\n---\n"
 
-# 지금 도구는 41개다(보완 도구 둘 포함).
-EXPECTED_MIN_TOOLS = 41
+# 지금 도구는 40개다(보완 도구 둘 포함. 인계 도구 read_handoff는 P2S 스킬 담당이라 뺐다).
+EXPECTED_MIN_TOOLS = 40
 # 안내문에 먼저 적어 둔, 아직 없는 도구(Task 12가 단다). 도구가 생기면 여기서 뺀다.
 FORTHCOMING_TOOLS: set[str] = set()
 
@@ -71,7 +71,17 @@ def _age(path: Path, seconds: float) -> None:
 
 def test_topics_cover_all_skills():
     names = {t["name"] for t in list_topics()}
-    assert SKILLS | {"rules", "handoff-template"} <= names
+    assert SKILLS | {"rules"} <= names
+    assert "handoff-template" not in names  # 인계 틀은 P2S 스킬 담당이라 주제에서 뺐다
+
+
+def test_foreign_skill_folder_is_not_a_topic(tmp_path, monkeypatch):
+    # 허용 목록 밖의 스킬 폴더(예: 따로 설치한 P2S)는 주제 목록에도, 읽기에도 나오지 않는다
+    fake = make_fake_skill(tmp_path, "p2s-coordinator", "남의 스킬")
+    monkeypatch.setenv("P2S_KIT_ROOT", str(fake.root))
+    assert "p2s-coordinator" not in {t["name"] for t in list_topics()}
+    with pytest.raises(FileNotFoundError):
+        read_topic("p2s-coordinator")
 
 
 def test_topic_files_and_descriptions():
@@ -88,15 +98,14 @@ def test_topic_files_and_descriptions():
         "example-gasanjeom/build.py", "example-gasanjeom/content.py"]
     assert topics["p2s-hwpx-diagram"]["examples"] == ["scripts/example_demo.py"]
     assert topics["rules"]["files"] == ["AGENTS.md"]
-    assert topics["handoff-template"]["files"] == ["HANDOFF.template.md"]
 
 
 def test_read_topic_is_live(tmp_path, monkeypatch):     # 복사본이 아니라 제자리 파일
-    fake = make_fake_skill(tmp_path, "p2s-x", "처음")
+    fake = make_fake_skill(tmp_path, "p2s-hwpx-verify", "처음")  # 허용 목록의 이름이어야 주제가 된다
     monkeypatch.setenv("P2S_KIT_ROOT", str(fake.root))
-    assert "처음" in read_topic("p2s-x")
+    assert "처음" in read_topic("p2s-hwpx-verify")
     fake.skill_md.write_text(FRONT + "바뀜", encoding="utf-8")
-    assert "바뀜" in read_topic("p2s-x")
+    assert "바뀜" in read_topic("p2s-hwpx-verify")
 
 
 def test_read_topic_reads_attached_docs_and_examples():
@@ -107,7 +116,6 @@ def test_read_topic_reads_attached_docs_and_examples():
     assert "def " in read_topic("p2s-updating-yearly-hwp-docs", "example-gasanjeom/build.py")
     assert "def " in read_topic("p2s-hwpx-diagram", "scripts/example_demo.py")
     assert "업무용 한글 문서작업 폴더" in read_topic("rules")
-    assert read_topic("handoff-template").strip()
 
 
 def test_read_topic_rejects_escape():
@@ -261,7 +269,7 @@ def test_outside_kit_without_require_registers_all(tmp_path, housekeeping_calls)
 def test_resources_cover_skills_rules_examples_templates():
     s = build_server()
     uris = resource_uris(s)
-    assert {"p2s://rules", "p2s://handoff-template", "p2s://hwpx-templates",
+    assert {"p2s://rules", "p2s://hwpx-templates",
             "p2s://examples/example-gasanjeom/build.py", "p2s://examples/example-gasanjeom/content.py",
             "p2s://examples/example_demo.py",
             "p2s://skills/hwpx/references/hwpx-format.md"} <= uris
@@ -277,14 +285,14 @@ def test_resources_cover_skills_rules_examples_templates():
 
 
 def test_resources_read_live(tmp_path, monkeypatch):
-    fake = make_fake_skill(tmp_path, "p2s-x", "처음")
+    fake = make_fake_skill(tmp_path, "p2s-hwpx-verify", "처음")  # 허용 목록의 이름이어야 주제가 된다
     monkeypatch.setenv("P2S_KIT_ROOT", str(fake.root))
     s = build_server()
-    assert {"p2s://skills/p2s-x/SKILL.md", "p2s://rules"} <= resource_uris(s)
-    assert "처음" in read_resource(s, "p2s://skills/p2s-x/SKILL.md")
+    assert {"p2s://skills/p2s-hwpx-verify/SKILL.md", "p2s://rules"} <= resource_uris(s)
+    assert "처음" in read_resource(s, "p2s://skills/p2s-hwpx-verify/SKILL.md")
     fake.skill_md.write_text(FRONT + "바뀜", encoding="utf-8")
     (fake.root / "AGENTS.md").write_text("# 바뀐 규칙\n", encoding="utf-8")
-    assert "바뀜" in read_resource(s, "p2s://skills/p2s-x/SKILL.md")
+    assert "바뀜" in read_resource(s, "p2s://skills/p2s-hwpx-verify/SKILL.md")
     assert "바뀐 규칙" in read_resource(s, "p2s://rules")
 
 

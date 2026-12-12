@@ -62,11 +62,11 @@ while ($true) {
 $msg = $null
 if ($job) {
     $rel = "작업/$($job.Name)/"
-    $rule = "AGENTS.md의 '작업 폴더' 규칙대로 원본·결과·참고·HANDOFF.md는 이 폴더 안의 것을 쓴다."
+    $rule = "AGENTS.md의 '작업 폴더' 규칙대로 원본·결과·참고는 이 폴더 안의 것을 쓴다. HANDOFF.md는 키트 맨 위의 것을 쓴다."
     if ($isNew) {
         $msg = "이번 작업 폴더는 $rel 이다(방금 새로 만듦). $rule 어떤 작업을 할지 물어봐 줘."
     } else {
-        $msg = "이번 작업 폴더는 $rel 이다. $rule HANDOFF.md가 있으면 읽고 지금 상태를 짧게 알려 줘. 아직 아무것도 고치지 마."
+        $msg = "이번 작업 폴더는 $rel 이다. $rule 키트 맨 위 HANDOFF.md가 있으면 읽고 지금 상태를 짧게 알려 줘. 아직 아무것도 고치지 마."
     }
     try { $Host.UI.RawUI.WindowTitle = "한글 문서작업 - $($job.Name)" } catch {}
 }

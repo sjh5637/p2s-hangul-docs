@@ -11,7 +11,6 @@
 - 도식·카드·띠: `p2s-hwpx-diagram`
 - 표·그림·칸의 위치 이름 정하기: `p2s-hwpx-collaboration-map`
 - 만들거나 고친 뒤 검증: `p2s-hwpx-verify`
-- 다른 에이전트나 새 세션으로 인계: `p2s-continue-work-in-other-agent`
 - HWPX 읽기·편집 기본: `hwpx`
 
 ## 일하는 방식
