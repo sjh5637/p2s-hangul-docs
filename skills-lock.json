@@ -3,10 +3,10 @@
   "skills": {
     "p2s-coordinator": {
       "source": "sjh5637/P2S-Agent-Coordinator",
-      "commit": "0fb55d804dddb1090a58a537c193a7be403c8968",
+      "commit": "2d7fcb797a922e8d77b314325bfbea5426b9b1fb",
       "sourceType": "github",
       "skillPath": "skill/p2s-coordinator/SKILL.md",
-      "computedHash": "892e6e20abefd98d829a56ebefa53f40c1a9cf96cf889efb7fc7bb11e74a9f51"
+      "computedHash": "8826e755cee84d71f6140ea8b6f1d7772f3c09913d874d7f1c0b6c49c3972c26"
     }
   }
 }
