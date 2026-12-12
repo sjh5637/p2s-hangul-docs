@@ -53,14 +53,27 @@ def hwp_pids():
     return {int(x) for x in p.stdout.strip().split(",") if x.strip().isdigit()}
 
 
-def module_registered():
+def registered_value():
+    """등록된 보안 모듈 값(가리키는 DLL 경로). 등록돼 있지 않으면 None."""
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY) as key:
-            winreg.QueryValueEx(key, VALUE)
-            return True
+            return str(winreg.QueryValueEx(key, VALUE)[0])
     except FileNotFoundError:
-        return False
+        return None
+
+
+def module_registered():
+    return registered_value() is not None
+
+
+def already_registered_message():
+    """이미 등록돼 있을 때 알릴 문장. 값이 가리키는 DLL이 어디 것인지 보여 준다."""
+    path = registered_value() or "(값을 읽지 못함)"
+    exists = "있음" if Path(path).is_file() else "없음"
+    return (f"보안 모듈이 이미 등록돼 있음: 값이 가리키는 DLL = {path} (파일 {exists}). "
+            "한글 작업이 진행 중이 아니고 이 키트의 DLL도 아니면, 다른 한글 자동화가 해제하지 않고 남긴 값이다. "
+            "지우기 전에 사용자에게 알리고 백업(reg export)한다")
 
 
 def unregister_module():
@@ -126,7 +139,7 @@ def worker(mode, workdir):
     h, isolated_pid, registered = None, None, False
     try:
         if module_registered():
-            raise HwpComError("작업 전에 보안 모듈이 이미 등록돼 있음")
+            raise HwpComError(already_registered_message())
         _mark(workdir, "register")
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, KEY) as key:
             winreg.SetValueEx(key, VALUE, 0, winreg.REG_SZ, str(dll))
@@ -212,7 +225,7 @@ def worker(mode, workdir):
 
 def run(mode, source, workdir, timeout=600):
     if module_registered():
-        raise HwpComError("보안 모듈이 이미 등록돼 있음: 다른 작업이 진행 중인지 확인 후 해제")
+        raise HwpComError(already_registered_message())
     copy, source_digest = prepare_workdir(source, workdir)
     workdir = copy.parent
     before = hwp_pids()

@@ -14,6 +14,8 @@
 git clone https://github.com/sjh5637/p2s-hangul-docs.git "업무용 한글 문서작업"
 ```
 
+탐색기의 "문서"는 OneDrive 문서 백업이 켜져 있으면 `C:\Users\<이름>\OneDrive\문서`를 보여 주고, 위 명령은 `C:\Users\<이름>\Documents`에 받는다. 둘은 다른 폴더라 받은 폴더가 안 보일 수 있다. 원하는 위치로 하려면 그 폴더에서 `git clone ... .`처럼 받거나 `cd`로 먼저 이동한다.
+
 받은 폴더에서 `설치.cmd`를 더블클릭한다. PowerShell 창에서 직접 돌려도 된다.
 
 ```powershell
@@ -64,6 +66,8 @@ MCP 서버 `p2s-hangul`은 스킬의 스크립트를 도구로 내주는 지름�
 - Claude Code: 맨 위 `.mcp.json`을 읽는다. 처음 켤 때 한 번 승인 창이 나오면 승인한다. 도구 시간제한 600초는 `.claude/settings.json`에 들어 있다.
 - Codex: `.codex/config.toml`을 읽는다. 이 폴더를 Codex에서 한 번 "신뢰"해야 읽는다(처음 켜면 Codex가 묻는다). 터미널에서는 `codex exec --trust`로도 된다. 신뢰는 사용자 설정 `~/.codex/config.toml`에 이 폴더 한 줄로 남는다. 직접 넣기 싫으면 `powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -RegisterCodex`를 실행한다. 이 스위치를 줄 때만 사용자 설정을 고치며, 고치기 전에 `config.toml.bak-날짜시각` 백업을 만든다.
 - Codex는 MCP 도구를 부를 때 승인을 요구할 수 있다. 승인을 묻지 않는 `codex exec`는 이 도구 호출을 거절한다("MCP tool call requires approval"). `codex exec`에는 `--approve-for-me`를 붙이고, 대화창에서는 승인을 물으면 승인한다.
+- Codex 데스크톱 앱은 켜질 때 MCP 설정을 한 번 읽는다. 키트를 받거나 신뢰를 정한 뒤에는 앱을 트레이 아이콘까지 완전히 종료하고 다시 열어야 MCP가 붙는다. 앱 대화는 제한된 사용자로 돌아 사용자 폴더 안 파이썬을 직접 못 읽을 수 있다. MCP 도구는 앱이 직접 실행하므로 상관없고, 터미널로 스크립트를 돌릴 때는 샌드박스 밖 실행 승인이 필요하다.
+- 한글 열기 검증이 "보안 모듈이 이미 등록돼 있음"으로 멈추면, 다른 한글 자동화가 남긴 값일 수 있다. 오류 문장의 DLL 경로가 이 키트의 `.venv` 안이 아니고 한글 작업이 진행 중이 아니면, 백업(`reg export`)한 뒤 그 값 하나만 지우고 한 번 더 돌린다.
 - 두 프로그램 모두 이 폴더 맨 위에서 켜야 붙는다. 하위 폴더에서 켜면 붙지 않으니 `시작.cmd`로 연다(Claude 앱·VS Code는 키트 폴더 맨 위를 연다).
 
 ### 리눅스 서버에서(해르메스 등)

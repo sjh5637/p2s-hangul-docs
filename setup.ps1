@@ -211,8 +211,12 @@ if (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\HWPFrame.HwpObject') {
 }
 $mod = Get-ItemProperty -Path 'HKCU:\Software\HNC\HwpAutomation\Modules' -Name 'FilePathCheckerModule' -ErrorAction SilentlyContinue
 if ($mod) {
-    Warn '보안 승인 모듈이 등록된 채 남아 있음. 진행 중인 한글 작업이 없으면 지운다:'
-    Write-Host "      Remove-ItemProperty -Path 'HKCU:\Software\HNC\HwpAutomation\Modules' -Name 'FilePathCheckerModule'"
+    Warn '보안 승인 모듈이 등록된 채 남아 있음. 이 값이 있으면 한글 열기 검증(verify_all)이 멈춘다.'
+    Write-Host "      값이 가리키는 파일: $($mod.FilePathCheckerModule)"
+    Write-Host '      이 키트의 .venv 안 파일이 아니면 다른 한글 자동화(예: 다른 파이썬의 pyhwpx)가 해제하지 않고 남긴 값이다.'
+    Write-Host '      진행 중인 한글 작업이 없을 때만, 먼저 백업하고 지운다:'
+    Write-Host '        reg export "HKCU\Software\HNC\HwpAutomation\Modules" 백업.reg'
+    Write-Host "        Remove-ItemProperty -Path 'HKCU:\Software\HNC\HwpAutomation\Modules' -Name 'FilePathCheckerModule'"
 } else {
     Ok '보안 승인 모듈 미등록(평소 정상 상태)'
 }
