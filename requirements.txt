@@ -1,7 +1,7 @@
 # 업무용 한글 문서작업. setup.ps1(Windows)이 .venv 에 설치한다.
 # 한글 COM 두 줄은 Windows에서만 깔린다. 리눅스 서버에서는 한글 열기 검증 없이 나머지가 돈다(README '리눅스 서버에서').
 lxml>=5.0        # HWPX XML
-pymupdf>=1.24    # PDF 렌더링·검사
+pymupdf>=1.24,<2.2    # PDF 렌더링·검사. 2.2는 점선 상자 안 작은 표를 표 하나로 합쳐 미리보기 시험이 깨져 2.1까지만
 pillow>=10.0     # 그림 부품·사진 자르기
 pywin32>=306; sys_platform == "win32"   # 한글 COM
 pyhwpx>=0.35; sys_platform == "win32"   # 한글 COM 보안 승인 모듈 DLL(작업 중에만 등록)
