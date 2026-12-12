@@ -124,4 +124,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/new-job.ps1 -Name "작
 - 반복해서 쓸 만한 새 방법이나 새로 겪은 실수는 해당 스킬이나 이 파일에 반영하자고 사용자에게 제안한다. 확인된 것만 넣는다.
 - 인계 메모(`HANDOFF.md`) 첫 줄이 `mode:`로 시작하지 않으면 옛 일지다. 이름을 바꾸거나 전체를 읽지 말고 멈춰서 사용자에게 알린다. 판별은 `head -n 1`로 한다.
 - 키트의 지침서(AGENTS.md, CLAUDE.md)와 다른 스킬은 에이전트가 임의로 고치지 않는다. 고칠 필요가 있으면 키트 루트의 HANDOFF.md에 "제안"으로 남기고, 사용자가 승인하면 고친다. 단, p2s-coordinator의 busy-on 명령이 붙이는 블록은 사용자가 그 명령을 직접 내린 경우에만 예외로 둔다.
-- p2s-coordinator의 git 명령은 `git -c "alias.p2s=!sh '<p2s-coordinator 폴더>/p2s-snap.sh'" p2s <명령>` 형태로만 부른다. `setup`은 키트 저장소의 `.git/config`에 별칭을 쓰므로 부르지 않는다.
+- p2s-coordinator의 git 명령은 `git -c "alias.p2s=!sh '<p2s-coordinator 폴더>/p2s-snap.sh'" p2s <명령>` 형태로만 부른다. `setup`은 키트 저장소의 `.git/config`에 별칭을 쓰므로 부르지 않는다. p2s-coordinator의 `relay.md`·`SKILL.md`가 `setup`을 안내하더라도 키트에서는 따르지 않는다(이 규칙이 우선).
