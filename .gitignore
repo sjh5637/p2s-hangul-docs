@@ -9,8 +9,6 @@
 
 # 이 컴퓨터의 작업 상태·작업 폴더
 /.runtime/
-# P2S 스킬의 작업 기록(넘기기 상태와 캐시). Git에 올리지 않는다
-/.p2s/
 /.venv/
 __pycache__/
 *.pyc
@@ -19,9 +17,6 @@ __pycache__/
 
 # 외부 스킬: setup.ps1 이 원래 저장소의 고정 커밋에서 받아 온다
 /.claude/skills/hwpx/
-
-# P2S 스킬 복사본: skills-lock.json(설치 기록)으로 같은 버전을 다시 설치한다. 복사본은 키트 Git에 올리지 않는다
-/.claude/skills/p2s-coordinator/
 
 # Codex 연결: setup.ps1 이 .claude/skills 를 가리키는 정션으로 만든다
 /.agents/

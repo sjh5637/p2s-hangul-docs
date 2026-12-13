@@ -1,4 +1,4 @@
-"""작업 폴더 도구(묶음 core): 작업/NN_이름/{원본,결과,참고}의 목록·파일·새 이름·열기."""
+"""작업 폴더 도구(묶음 core): 작업/NN_이름/{원본,결과,참고} + HANDOFF.md."""
 
 import datetime
 import inspect
@@ -25,6 +25,7 @@ NO_SCREEN = "이 컴퓨터에서는 화면에 파일을 열 수 없어요(Window
 
 SUBDIRS = ("원본", "결과", "참고")
 SHOW_LIMIT = 30  # job_files가 폴더마다 해시까지 보여 줄 최근 파일 수(나머지는 개수만)
+HANDOFF = "HANDOFF.md"
 _FORBIDDEN = re.compile(r'[\\/:*?"<>|]')  # tools/new-job.ps1과 같은 규칙
 
 
@@ -71,10 +72,18 @@ def resolve_job(job: str) -> Path:
     raise FileNotFoundError(f"{why}: '{job}'. 작업 목록: {names}")
 
 
+def _head(path: Path, lines: int = 5) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return "".join(f.readline() for _ in range(lines)).rstrip("\n")
+    except OSError:
+        return ""
+
+
 @logged("job_list")
 def job_list() -> dict:
-    """작업 폴더 목록을 보여 줘요."""
-    jobs = [{"name": d.name, "path": str(d)} for d in _job_dirs()]
+    """작업 폴더 목록과 각 작업의 인계 메모(HANDOFF.md) 첫 5줄을 보여 줘요."""
+    jobs = [{"name": d.name, "path": str(d), "handoff_head": _head(d / HANDOFF)} for d in _job_dirs()]
     return {"ok": True, "summary": f"작업이 {len(jobs)}개 있어요", "jobs": jobs}
 
 
@@ -178,6 +187,15 @@ def next_version_path(job: str, title: str, ext: str = "hwpx", date: str | None 
             "summary": f"새 파일 이름은 {path.name} 이에요"}
 
 
+@logged("read_handoff")
+def read_handoff(job: str) -> dict:
+    """작업의 인계 메모(HANDOFF.md)를 읽어 줘요. 작업을 이어서 할 때 먼저 봐요."""
+    f = resolve_job(job) / HANDOFF
+    if not f.is_file():
+        return {"ok": False, "summary": "인계 메모(HANDOFF.md)가 아직 없어요"}
+    return {"ok": True, "summary": f"{f.parent.name}의 인계 메모예요", "text": f.read_text(encoding="utf-8", errors="replace")}
+
+
 def _open_copy(src: Path) -> Path:
     """이름에 ·가 든 파일은 사본을 열어요(한글이 이 글자가 든 이름을 못 열 수 있어서)."""
     job = paths.job_of(src)
@@ -222,5 +240,5 @@ def open_for_user(path: str) -> dict:
 
 def register(mcp: FastMCP) -> None:
     """작업 폴더 도구를 단다(묶음 core)."""
-    for fn in (job_list, job_new, job_files, next_version_path, open_for_user):
+    for fn in (job_list, job_new, job_files, next_version_path, read_handoff, open_for_user):
         mcp.add_tool(fn, description=inspect.cleandoc(fn.__doc__))
